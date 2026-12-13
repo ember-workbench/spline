@@ -8,7 +8,7 @@ const WorkbenchFooter = <template>
 <li><a href="https://ember-workbench.dev/spline/">Home</a></li>
 <li><a href="https://ember-workbench.dev/spline/guide/">Guide</a></li>
 <li><a href="https://ember-workbench.dev/spline/stories/">Stories</a></li>
-<li><a href="https://github.com/joegaudet/spline">GitHub</a></li>
+<li><a href="https://github.com/ember-workbench/spline">GitHub</a></li>
 </ul>
 </div>
 <p class="wb-notice">The flow engine is a port of @xyflow/system (MIT), by webkid GmbH.</p>

@@ -10,7 +10,7 @@ const PkgNode: TOC<{ Args: NodeProps<Pkg> }> = <template>
   <Handle @type="target" @position="top" />
   <a
     class="pk-link nodrag"
-    href="https://github.com/joegaudet/spline/tree/main/packages/{{@data.name}}"
+    href="https://github.com/ember-workbench/spline/tree/main/packages/{{@data.name}}"
     target="_top"
   >
     <span class="pk-name">@spline-ts/{{@data.name}}</span>

@@ -5,7 +5,7 @@
   "links": [
     ["Guide", "guide/"],
     ["Stories", "stories/"],
-    ["GitHub", "https://github.com/joegaudet/spline"]
+    ["GitHub", "https://github.com/ember-workbench/spline"]
   ],
   "notice": "The flow engine is a port of @xyflow/system (MIT), by webkid GmbH.",
   "targets": [
