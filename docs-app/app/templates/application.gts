@@ -20,7 +20,7 @@ const WIDE = typeof matchMedia === 'function' && matchMedia('(min-width: 861px)'
     <nav aria-label='Site'>
       <GuidePalette />
       <a href={{SITE}}>Home</a>
-      <a href='https://github.com/joegaudet/spline'>GitHub</a>
+      <a href='https://github.com/ember-workbench/spline'>GitHub</a>
     </nav>
   </header>
 

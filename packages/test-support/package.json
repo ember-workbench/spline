@@ -6,11 +6,11 @@
   "author": "Joe Gaudet <joe@joegaudet.com>",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/joegaudet/spline.git",
+    "url": "git+https://github.com/ember-workbench/spline.git",
     "directory": "packages/test-support"
   },
   "homepage": "https://ember-workbench.dev/spline/",
-  "bugs": "https://github.com/joegaudet/spline/issues",
+  "bugs": "https://github.com/ember-workbench/spline/issues",
   "keywords": [
     "testing",
     "harness",

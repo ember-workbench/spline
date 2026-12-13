@@ -458,7 +458,7 @@ ul.assumptions li::marker{color:var(--accent-strong)}
 <section id="problem">
   <h2>Problem and context</h2>
   <p>An Ember app that needs a workflow editor, a pipeline view or a statechart has no maintained library today. On npm, the last releases are old. <code>ember-cli-jsplumb</code> 1.1.0, <code>ember-dagre</code> and <code>ember-sigmajs</code> are from 2019, and <code>ember-diagram</code> 0.0.7 is from 2015. <a href="https://github.com/knownasilya/ember-flow">ember-flow</a> was never published, and its last commit is from December 2021. Nobody has ported xyflow to Ember.</p>
-  <p>The Workbench draws diagrams in two places today. <a href="https://github.com/joegaudet/switchyard/tree/main/packages/graph">@switchyard-ts/graph</a> lays out a machine with ELK and writes the SVG into <code>innerHTML</code>, so a user cannot pan, zoom or select. Lattice draws its charts with <code>@ember-joinery/chart</code>, which is Glimmer SVG on <code>d3-scale</code> and <code>d3-shape</code>.</p>
+  <p>The Workbench draws diagrams in two places today. <a href="https://github.com/ember-workbench/switchyard/tree/main/packages/graph">@switchyard-ts/graph</a> lays out a machine with ELK and writes the SVG into <code>innerHTML</code>, so a user cannot pan, zoom or select. Lattice draws its charts with <code>@ember-joinery/chart</code>, which is Glimmer SVG on <code>d3-scale</code> and <code>d3-shape</code>.</p>
   <p>React Flow is the reference product, and it has three costs at scale. Its source creates one <code>XYDrag</code> for each node, so 5,000 nodes get 5,000 d3-drag behaviours and 5,000 native <code>mousedown</code> listeners. On a touch device, each node also gets four touch listeners. Each drag frame calls <code>adoptUserNodes</code>, which loops over all nodes. A maintainer wrote that React Flow is "not the best choice for displaying thousands of nodes" (<a href="https://github.com/xyflow/xyflow/issues/3044">issue 3044</a>).</p>
   <p>A direct port to Glimmer is slower than React Flow. React delegates its listeners at the root. Glimmer's <code>&#123;&#123;on&#125;&#125;</code> adds one native listener to each element, with one state object and one destructor. A modifier binds its listeners again when a value that it reads changes, for example the position of a node. So Spline needs its own input model.</p>
 </section>
@@ -1580,7 +1580,7 @@ flow.getNode('a')                 // { id: 'a', x: 40, y: 80, … }</code></pre>
     <thead><tr><th>Question</th><th>Answer</th><th>Source</th></tr></thead>
     <tbody>
       <tr><td>What is the project?</td><td>A new Ember Workbench project based on React Flow, on the Ember rendering engine. Very fast, with components that get no listeners until they need them. It renders flowcharts and other visualizations.</td><td>User</td></tr>
-      <tr><td>What is the name?</td><td>Spline. The user made the repo joegaudet/spline.</td><td>User</td></tr>
+      <tr><td>What is the name?</td><td>Spline. The user made the repo ember-workbench/spline.</td><td>User</td></tr>
       <tr><td>Which visualizations are in scope beyond flowcharts?</td><td>Node and edge diagrams, plus charts.</td><td>User</td></tr>
       <tr><td>How do the Spline charts relate to @ember-joinery/chart?</td><td>Spline draws only the charts that Joinery chart cannot draw: large-data charts on WebGL and relational charts.</td><td>User</td></tr>
       <tr><td>How many nodes must Spline handle?</td><td>About 10,000 DOM nodes, plus WebGL in version 1.</td><td>User</td></tr>

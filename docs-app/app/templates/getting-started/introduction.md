@@ -44,4 +44,4 @@ Each live example on these pages has a test. Open **Test** under an example to r
 ## Status
 
 Spline is not released yet. The plan is in the
-[Spline knowledge base](https://github.com/joegaudet/spline/tree/main/docs).
+[Spline knowledge base](https://github.com/ember-workbench/spline/tree/main/docs).
