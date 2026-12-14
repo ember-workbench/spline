@@ -27,7 +27,7 @@ Site: https://ember-workbench.dev/spline/
 Guide: https://ember-workbench.dev/spline/guide/
 Stories: https://ember-workbench.dev/spline/stories/
 Live demos: https://ember-workbench.dev/spline/demo/
-Source: https://github.com/joegaudet/spline
+Source: https://github.com/ember-workbench/spline
 npm: https://www.npmjs.com/org/spline-ts
 
 ## Rules for writing code with Spline
