@@ -5,6 +5,10 @@ The plan and every decision behind it: the PRD at
 `docs/adr/`. Change a decision only with the maintainer's agreement, and record the change in the
 PRD and in an ADR. Write the docs in ASD-STE100 Simplified Technical English.
 
+## Skillsaw
+
+When working in this repository, use the Skillsaw skills that apply to your task.
+
 ## The gate
 
 Use Node 24. Node 22 stops ESLint with `ERR_REQUIRE_CYCLE_MODULE`, and Kolay needs
