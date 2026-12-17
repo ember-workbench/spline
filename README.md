@@ -24,7 +24,7 @@ released yet.
 
 - The plan: [docs/prd/2026-12-06-spline-plan](docs/prd/2026-12-06-spline-plan/index.html), in
   the [knowledge base](docs/index.html).
-- Work on the repo: [CLAUDE.md](CLAUDE.md).
+- Work on the repo: [AGENTS.md](AGENTS.md).
 
 ## Licence
 
