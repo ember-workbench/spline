@@ -1,5 +1,13 @@
 # @spline-ts/ember
 
+## 1.2.0
+
+### Patch Changes
+
+- @spline-ts/core@1.2.0
+  - @spline-ts/layout@1.2.0
+  - @spline-ts/webgl@1.2.0
+
 ## 1.1.0
 
 ### Minor Changes

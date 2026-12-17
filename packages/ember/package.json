@@ -1,6 +1,6 @@
 {
   "name": "@spline-ts/ember",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Spline for Ember: Flow, the node and edge layers, Handle, Background, Controls, MiniMap and the editor parts.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",
