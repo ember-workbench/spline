@@ -72,6 +72,15 @@ export interface HelperLineState {
 const sameOrder = (a: readonly string[], b: readonly string[]) =>
   a.length === b.length && a.every((id, i) => id === b[i])
 
+/** The level of detail: the canvas layer draws below `threshold`, with `minNodes` or more. */
+interface Lod {
+  threshold: number
+  minNodes: number
+}
+
+const sameLod = (a: Lod | null, b: Lod | null) =>
+  a === b || (a?.threshold === b?.threshold && a?.minNodes === b?.minNodes)
+
 export type FlowStateOptions<NodeType extends NodeBase = NodeBase> = Omit<
   NodeStoreOptions<NodeType>,
   'keepMeasured'
@@ -113,7 +122,7 @@ export class FlowState<NodeType extends NodeBase = NodeBase, EdgeType extends Ed
   #helperLines: HelperLineState | null = null
   #selectionRect: Rect | null = null
   /** The level of detail (WI-7): below `threshold`, the canvas layer draws the nodes. */
-  #lod: { threshold: number; minNodes: number } | null = null
+  #lod: Lod | null = null
   #lodActive = false
   #lodTag = createTag()
   /** Dirtied on each change of the nodes, the edges or a drag: the canvas layer packs again. */
@@ -154,14 +163,27 @@ export class FlowState<NodeType extends NodeBase = NodeBase, EdgeType extends Ed
   /** Sets the node list. Only the tags of the changed nodes change. */
   setNodes(nodes: readonly NodeType[]): void {
     this.#bump()
-    const updated = this.store.setNodes(nodes)
-    const ids = [...this.store.nodeLookup.keys()]
+    this.#dirtyNodes(this.store.setNodes(nodes))
+    this.#setCollapsed(collapsedAncestors(nodes))
+    if (this.#active !== null && !this.store.nodeLookup.has(this.#active)) this.setActive(null)
+    const hasNodes = this.store.nodeLookup.size > 0
+    if (hasNodes !== this.#hasNodes) {
+      this.#hasNodes = hasNodes
+      dirtyTag(this.#hasNodesTag)
+    }
+    this.#cull()
+  }
+
+  /** Dirties the tags of the nodes that changed, and of the list of all ids when it changed. */
+  #dirtyNodes(updated: ReadonlySet<string>): void {
+    const lookup = this.store.nodeLookup
+    const ids = [...lookup.keys()]
     if (!sameOrder(ids, this.#allNodeIds)) {
       this.#allNodeIds = ids
       dirtyTag(this.#allNodesTag)
     }
     for (const id of updated) {
-      if (this.store.nodeLookup.has(id)) {
+      if (lookup.has(id)) {
         this.#nodeTags.dirty(id)
         this.#sizeTags.dirty(id)
         this.#engagedTags.dirty(id)
@@ -170,21 +192,16 @@ export class FlowState<NodeType extends NodeBase = NodeBase, EdgeType extends Ed
         this.#sizeTags.delete(id)
       }
     }
-    const collapsed = collapsedAncestors(nodes)
-    if (collapsed.size > 0 || this.#collapsed.size > 0) {
-      for (const id of new Set([...collapsed.keys(), ...this.#collapsed.keys()])) {
-        if (collapsed.get(id) !== this.#collapsed.get(id)) this.#nodeTags.dirty(id)
-      }
-      for (const edge of this.#edges.values()) this.#edgeTags.dirty(edge.id)
-      this.#collapsed = collapsed
-    }
-    if (this.#active !== null && !this.store.nodeLookup.has(this.#active)) this.setActive(null)
-    const hasNodes = this.store.nodeLookup.size > 0
-    if (hasNodes !== this.#hasNodes) {
-      this.#hasNodes = hasNodes
-      dirtyTag(this.#hasNodesTag)
-    }
-    this.#cull()
+  }
+
+  /** Sets the collapsed groups, and dirties the nodes that got another one, and each edge. */
+  #setCollapsed(collapsed: Map<string, string>): void {
+    const old = this.#collapsed
+    if (collapsed.size === 0 && old.size === 0) return
+    for (const id of new Set([...collapsed.keys(), ...old.keys()]))
+      if (collapsed.get(id) !== old.get(id)) this.#nodeTags.dirty(id)
+    for (const id of this.#edges.keys()) this.#edgeTags.dirty(id)
+    this.#collapsed = collapsed
   }
 
   /**
@@ -473,16 +490,21 @@ export class FlowState<NodeType extends NodeBase = NodeBase, EdgeType extends Ed
   measure(entries: Iterable<NodeMeasurement>, scale?: number): DimensionChange[] {
     const { changes, updated, moved } = this.store.measure(entries, scale ?? this.#viewport.zoom)
     if (updated.size > 0 || moved.size > 0) this.#bump()
-    let learned = false
     for (const id of moved) this.#nodeTags.dirty(id)
-    for (const id of updated) {
-      this.#sizeTags.dirty(id)
+    for (const id of updated) this.#sizeTags.dirty(id)
+    if (this.#learn(updated)) dirtyTag(this.#shapesTag)
+    this.#cull()
+    return changes
+  }
+
+  /** Keeps the shapes of measured nodes. Returns true when a shape is new. */
+  #learn(ids: Iterable<string>): boolean {
+    let learned = false
+    for (const id of ids) {
       const node = this.store.nodeLookup.get(id)
       if (node && this.#shapes.learn(node)) learned = true
     }
-    if (learned) dirtyTag(this.#shapesTag)
-    this.#cull()
-    return changes
+    return learned
   }
 
   /** Sets the size of the pane in pixels, and culls again. */
@@ -499,46 +521,64 @@ export class FlowState<NodeType extends NodeBase = NodeBase, EdgeType extends Ed
    */
   #cull(): void {
     const view = this.#pane && viewRect(this.#viewport, this.#pane.width, this.#pane.height)
-    const lookup = this.store.nodeLookup
-    const pinned = new Set(this.#live.keys())
-    if (this.#focused) pinned.add(this.#focused)
-    const active = this.#active
-    if (active !== null) pinned.add(active)
-    const lod = this.#lod
-    const lodActive =
-      lod !== null && this.#viewport.zoom < lod.threshold && lookup.size >= lod.minNodes
-    if (lodActive !== this.#lodActive) {
-      this.#lodActive = lodActive
-      dirtyTag(this.#lodTag)
-    }
-    let nodeIds = !view
-      ? []
-      : lodActive
-        ? [...lookup.values()]
-            .filter(node => node.selected || node.dragging || pinned.has(node.id))
-            .map(node => node.id)
-        : cullNodes(lookup, view, this.#shapes, pinned)
-    if (this.#collapsed.size > 0) nodeIds = nodeIds.filter(id => !this.#collapsed.has(id))
+    this.#updateLod()
+    const nodeIds = view ? this.#nodesIn(view) : []
     if (!sameOrder(nodeIds, this.#nodeIds)) {
       this.#nodeIds = nodeIds
       dirtyTag(this.#nodeList)
     }
-    const edgeIds =
-      view && !lodActive ? cullEdges(this.#visibleEdges(), lookup, view, this.#shapes) : []
+    const edgeIds = view ? this.#edgesIn(view) : []
     if (!sameOrder(edgeIds, this.#edgeIds)) {
       this.#edgeIds = edgeIds
       dirtyTag(this.#edgeList)
     }
-    let initialized = view !== null && lookup.size > 0
-    for (const id of nodeIds) {
-      if (!initialized) break
-      const node = lookup.get(id)
-      initialized = node !== undefined && nodeHasDimensions(node)
-    }
+    const initialized = view !== null && this.#haveSizes(nodeIds)
     if (initialized !== this.#initialized) {
       this.#initialized = initialized
       dirtyTag(this.#initializedTag)
     }
+  }
+
+  /** Turns the canvas layer on or off, for the zoom and the number of nodes. */
+  #updateLod(): void {
+    const lod = this.#lod
+    const active =
+      lod !== null &&
+      this.#viewport.zoom < lod.threshold &&
+      this.store.nodeLookup.size >= lod.minNodes
+    if (active === this.#lodActive) return
+    this.#lodActive = active
+    dirtyTag(this.#lodTag)
+  }
+
+  /** The nodes to render: the nodes in the view, or only the pinned nodes over the canvas layer. */
+  #nodesIn(view: Rect): string[] {
+    const lookup = this.store.nodeLookup
+    const pinned = new Set(this.#live.keys())
+    if (this.#focused) pinned.add(this.#focused)
+    if (this.#active !== null) pinned.add(this.#active)
+    const ids = this.#lodActive
+      ? [...lookup.values()]
+          .filter(node => node.selected || node.dragging || pinned.has(node.id))
+          .map(node => node.id)
+      : cullNodes(lookup, view, this.#shapes, pinned)
+    return this.#collapsed.size > 0 ? ids.filter(id => !this.#collapsed.has(id)) : ids
+  }
+
+  /** The edges to render: the canvas layer draws all the edges itself. */
+  #edgesIn(view: Rect): string[] {
+    if (this.#lodActive) return []
+    return cullEdges(this.#visibleEdges(), this.store.nodeLookup, view, this.#shapes)
+  }
+
+  /** True when the flow has nodes, and each node of `ids` has a size. */
+  #haveSizes(ids: readonly string[]): boolean {
+    const lookup = this.store.nodeLookup
+    if (lookup.size === 0) return false
+    return ids.every(id => {
+      const node = lookup.get(id)
+      return node !== undefined && nodeHasDimensions(node)
+    })
   }
 
   /**
@@ -547,16 +587,18 @@ export class FlowState<NodeType extends NodeBase = NodeBase, EdgeType extends Ed
    */
   #visibleEdges(): EdgeBase[] {
     if (this.#collapsed.size === 0) return this.#shownEdges
-    const edges: EdgeBase[] = []
-    for (const edge of this.#shownEdges) {
-      const source = this.#collapsed.get(edge.source) ?? edge.source
-      const target = this.#collapsed.get(edge.target) ?? edge.target
-      if (source === target) continue
-      edges.push(
-        source === edge.source && target === edge.target ? edge : { ...edge, source, target },
-      )
-    }
-    return edges
+    return this.#shownEdges.flatMap(edge => {
+      const source = this.#endOf(edge.source)
+      const target = this.#endOf(edge.target)
+      if (source === target) return []
+      const same = source === edge.source && target === edge.target
+      return [same ? edge : { ...edge, source, target }]
+    })
+  }
+
+  /** The node at an end of an edge: the collapsed group around the node, or the node. */
+  #endOf(id: string): string {
+    return this.#collapsed.get(id) ?? id
   }
 
   /**
@@ -564,13 +606,8 @@ export class FlowState<NodeType extends NodeBase = NodeBase, EdgeType extends Ed
    * canvas layer draws the nodes and the edges, and the node layer keeps only the pinned nodes.
    * Null turns it off.
    */
-  setLod(lod: { threshold: number; minNodes: number } | null): void {
-    const old = this.#lod
-    if (
-      old === lod ||
-      (old && lod && old.threshold === lod.threshold && old.minNodes === lod.minNodes)
-    )
-      return
+  setLod(lod: Lod | null): void {
+    if (sameLod(this.#lod, lod)) return
     this.#lod = lod
     this.#cull()
   }
@@ -610,16 +647,19 @@ export class FlowState<NodeType extends NodeBase = NodeBase, EdgeType extends Ed
       this.#edges.set(edge.id, edge)
       this.#edgeTags.dirty(edge.id)
     }
-    if (seen.size < this.#edges.size) {
-      for (const id of this.#edges.keys()) {
-        if (seen.has(id)) continue
-        this.#edges.delete(id)
-        this.#edgeTags.delete(id)
-      }
-    }
+    if (seen.size < this.#edges.size) this.#dropEdges(seen)
     this.#shownEdges = edges.filter(edge => !edge.hidden)
     this.#bump()
     this.#cull()
+  }
+
+  /** Deletes the edges that are not in `kept`. */
+  #dropEdges(kept: ReadonlySet<string>): void {
+    for (const id of this.#edges.keys()) {
+      if (kept.has(id)) continue
+      this.#edges.delete(id)
+      this.#edgeTags.delete(id)
+    }
   }
 
   /**
