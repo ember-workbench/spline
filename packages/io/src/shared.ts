@@ -37,10 +37,14 @@ export function checkNodes(count: number, maxNodes: number): void {
  */
 export function edgeIds(): (source: string, target: string) => string {
   const used = new Set<string>()
+  /** The next number to try for each pair, so many edges of one pair do not count from 1. */
+  const next = new Map<string, number>()
   return (source, target) => {
     const base = `${source}-${target}`
     let id = base
-    for (let index = 1; used.has(id); index++) id = `${base}-${index}`
+    let index = next.get(base) ?? 1
+    for (; used.has(id); index++) id = `${base}-${index}`
+    next.set(base, index)
     used.add(id)
     return id
   }

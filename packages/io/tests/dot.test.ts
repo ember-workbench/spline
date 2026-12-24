@@ -110,6 +110,21 @@ describe('importDot', () => {
     expect((error as ParseError).column).toBeGreaterThanOrEqual(1)
   })
 
+  it('gives an id to each of many edges between the same nodes in a short time', () => {
+    const count = 15_000
+    const start = performance.now()
+    const { edges } = importDot(`digraph { ${'a -> b;'.repeat(count)} }`)
+    expect(performance.now() - start).toBeLessThan(3000)
+    expect(edges.slice(0, 3).map(edge => edge.id)).toEqual(['a-b', 'a-b-1', 'a-b-2'])
+    expect(edges.at(-1)?.id).toBe(`a-b-${count - 1}`)
+    expect(new Set(edges.map(edge => edge.id)).size).toBe(count)
+  })
+
+  it('does not use the id of another pair for a second edge', () => {
+    const { edges } = importDot('digraph { a -> "b-1"; a -> b; a -> b; a -> b; a -> "b-1" }')
+    expect(edges.map(edge => edge.id)).toEqual(['a-b-1', 'a-b', 'a-b-2', 'a-b-3', 'a-b-1-1'])
+  })
+
   it('refuses a text above maxBytes and more nodes than maxNodes', () => {
     expect(() => importDot('digraph { a -> b }', { maxBytes: 5 })).toThrow(ImportLimitError)
     expect(() => importDot('digraph { a -> b -> c }', { maxNodes: 2 })).toThrow(ImportLimitError)
