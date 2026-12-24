@@ -115,7 +115,8 @@ function fromState(model: StateModel, maxNodes: number): ImportResult {
     const label = stateLabel(stmt)
     const known = byId.get(stmt.id)
     if (known) {
-      if (type === 'group') known.type = 'group'
+      // The first transition of a state can come before the statement that gives its type.
+      if (type === 'group' || (type !== 'state' && known.type === 'state')) known.type = type
       if (label !== undefined) known.data.label = label
       return
     }

@@ -155,6 +155,17 @@ describe('importMermaid: state diagrams', () => {
     )
   })
 
+  it('gives a state its type when the text declares it after its first transition', () => {
+    const { nodes } = importMermaid(
+      'stateDiagram-v2\n  a --> f\n  f --> c\n  state f <<fork>>\n  state c <<choice>>\n  state f',
+    )
+    expect(nodes.map(node => [node.id, node.type])).toEqual([
+      ['a', 'state'],
+      ['f', 'fork'],
+      ['c', 'choice'],
+    ])
+  })
+
   it('reads the direction statement', () => {
     expect(importMermaid('stateDiagram-v2\n  direction LR\n  A --> B').direction).toBe('LR')
   })
