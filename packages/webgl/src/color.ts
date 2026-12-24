@@ -1,6 +1,8 @@
 /** A color as four floats from 0 to 1: red, green, blue and alpha (not premultiplied). */
 export type RGBA = [r: number, g: number, b: number, a: number]
 
+type RGB = [number, number, number]
+
 const clamp = (value: number) => (value < 0 ? 0 : value > 1 ? 1 : value)
 
 /** The named colors that a computed style or a chart token can give. */
@@ -72,22 +74,17 @@ function hue(part: Token): number | null {
 function hex(text: string): RGBA | null {
   if (!/^#[\da-f]+$/i.test(text)) return null
   const digits = text.slice(1)
-  if (digits.length === 3 || digits.length === 4) {
-    const values = [...digits].map(d => parseInt(d + d, 16) / 255)
-    return [values[0]!, values[1]!, values[2]!, values[3] ?? 1]
-  }
-  if (digits.length === 6 || digits.length === 8) {
-    const values = (digits.match(/../g) ?? []).map(d => parseInt(d, 16) / 255)
-    return [values[0]!, values[1]!, values[2]!, values[3] ?? 1]
-  }
-  return null
+  if (![3, 4, 6, 8].includes(digits.length)) return null
+  const pairs = digits.length <= 4 ? [...digits].map(d => d + d) : (digits.match(/../g) ?? [])
+  const values = pairs.map(pair => parseInt(pair, 16) / 255)
+  return [values[0]!, values[1]!, values[2]!, values[3] ?? 1]
 }
 
 /** The sRGB transfer function, from a linear value. */
 const gamma = (x: number) => (x <= 0.0031308 ? 12.92 * x : 1.055 * Math.pow(x, 1 / 2.4) - 0.055)
 
 /** OKLab to sRGB (Björn Ottosson's matrices). */
-function oklabToRgb(l: number, a: number, b: number): [number, number, number] {
+function oklabToRgb(l: number, a: number, b: number): RGB {
   const l_ = l + 0.3963377774 * a + 0.2158037573 * b
   const m_ = l - 0.1055613458 * a - 0.0638541728 * b
   const s_ = l - 0.0894841775 * a - 1.291485548 * b
@@ -99,69 +96,87 @@ function oklabToRgb(l: number, a: number, b: number): [number, number, number] {
   ]
 }
 
-function hslToRgb(h: number, s: number, l: number): [number, number, number] {
+function hslToRgb(h: number, s: number, l: number): RGB {
   const k = (n: number) => (n + h / 30) % 12
   const a = s * Math.min(l, 1 - l)
   const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1))
   return [f(0), f(8), f(4)]
 }
 
-function functional(name: string, body: string): RGBA | null {
-  const [main = '', alphaText] = body.split('/')
-  const parts = main
-    .split(/[\s,]+/)
-    .map(part => part.trim())
-    .filter(Boolean)
-  // The legacy form puts the alpha after a fourth comma.
-  const alphaPart = alphaText?.trim() ?? (parts.length === 4 ? parts.pop() : undefined)
-  if (parts.length !== 3) return null
-  const [t0, t1, t2] = parts.map(token)
-  if (!t0 || !t1 || !t2) return null
-  let alpha = 1
-  if (alphaPart !== undefined) {
-    const parsed = token(alphaPart)
-    const value = parsed && scaled(parsed, 1)
-    if (value === null || value === undefined) return null
-    alpha = value
-  }
-  let rgb: [number, number, number]
+type Tokens = readonly [Token, Token, Token]
+
+function rgbOf(parts: Tokens): RGB | null {
+  const values = parts.map(part => scaled(part, 255))
+  if (values.some(value => value === null)) return null
+  return values.map(value => value! / 255) as RGB
+}
+
+function hslOf([t0, t1, t2]: Tokens): RGB | null {
+  const h = hue(t0)
+  const s = scaled(t1, 100)
+  const l = scaled(t2, 100)
+  if (h === null || s === null || l === null) return null
+  return hslToRgb(((h % 360) + 360) % 360, s / 100, l / 100)
+}
+
+function oklabOf([t0, t1, t2]: Tokens): RGB | null {
+  const l = scaled(t0, 1)
+  const a = scaled(t1, 0.4)
+  const b = scaled(t2, 0.4)
+  return l === null || a === null || b === null ? null : oklabToRgb(l, a, b)
+}
+
+function oklchOf([t0, t1, t2]: Tokens): RGB | null {
+  const l = scaled(t0, 1)
+  const c = scaled(t1, 0.4)
+  const h = hue(t2)
+  if (l === null || c === null || h === null) return null
+  const radians = (h * Math.PI) / 180
+  return oklabToRgb(l, c * Math.cos(radians), c * Math.sin(radians))
+}
+
+/** The channels of a color function, or null for a bad part or an unknown function. */
+function channelsOf(name: string, parts: Tokens): RGB | null {
   switch (name) {
     case 'rgb':
-    case 'rgba': {
-      const values = [t0, t1, t2].map(t => scaled(t, 255))
-      if (values.some(v => v === null)) return null
-      rgb = values.map(v => v! / 255) as [number, number, number]
-      break
-    }
+    case 'rgba':
+      return rgbOf(parts)
     case 'hsl':
-    case 'hsla': {
-      const h = hue(t0)
-      const s = scaled(t1, 100)
-      const l = scaled(t2, 100)
-      if (h === null || s === null || l === null) return null
-      rgb = hslToRgb(((h % 360) + 360) % 360, s / 100, l / 100)
-      break
-    }
-    case 'oklab': {
-      const l = scaled(t0, 1)
-      const a = scaled(t1, 0.4)
-      const b = scaled(t2, 0.4)
-      if (l === null || a === null || b === null) return null
-      rgb = oklabToRgb(l, a, b)
-      break
-    }
-    case 'oklch': {
-      const l = scaled(t0, 1)
-      const c = scaled(t1, 0.4)
-      const h = hue(t2)
-      if (l === null || c === null || h === null) return null
-      const radians = (h * Math.PI) / 180
-      rgb = oklabToRgb(l, c * Math.cos(radians), c * Math.sin(radians))
-      break
-    }
+    case 'hsla':
+      return hslOf(parts)
+    case 'oklab':
+      return oklabOf(parts)
+    case 'oklch':
+      return oklchOf(parts)
     default:
       return null
   }
+}
+
+/** The alpha of a color function: 1 with no text, or null for a bad one. */
+function alphaOf(text: string | undefined): number | null {
+  if (text === undefined) return 1
+  const parsed = token(text)
+  return parsed && scaled(parsed, 1)
+}
+
+/** The three channels and the text of the alpha, or null when the count is not 3. */
+function splitBody(body: string): { channels: string[]; alpha: string | undefined } | null {
+  const [main = '', alphaText] = body.split('/')
+  const channels = main.split(/[\s,]+/).filter(Boolean)
+  // The legacy form puts the alpha after a fourth comma.
+  const alpha = alphaText?.trim() ?? (channels.length === 4 ? channels.pop() : undefined)
+  return channels.length === 3 ? { channels, alpha } : null
+}
+
+function functional(name: string, body: string): RGBA | null {
+  const split = splitBody(body)
+  if (!split) return null
+  const parts = split.channels.map(token)
+  if (parts.includes(null)) return null
+  const alpha = alphaOf(split.alpha)
+  const rgb = channelsOf(name, parts as unknown as Tokens)
+  if (alpha === null || !rgb) return null
   return [clamp(rgb[0]), clamp(rgb[1]), clamp(rgb[2]), clamp(alpha)]
 }
 

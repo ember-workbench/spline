@@ -88,43 +88,94 @@ export function tessellateCurves(
 ): { segments: Float32Array; colors: Float32Array | null } {
   const count = countOf(lines, 4, 'lines')
   const steps = Math.max(1, Math.floor(segments))
-  const out = new Float32Array(count * steps * 4)
-  const outColors = colors ? new Float32Array(count * steps * 4) : null
   if (colors && colors.length !== count * 4) {
     throw new Error(`colors: ${colors.length} floats for ${count} lines`)
   }
-  let o = 0
-  for (let i = 0; i < count; i++) {
-    const x1 = lines[i * 4]!
-    const y1 = lines[i * 4 + 1]!
-    const x2 = lines[i * 4 + 2]!
-    const y2 = lines[i * 4 + 3]!
-    const offset = Math.abs(x2 - x1) / 2
-    // The control points: (x1 + offset, y1) and (x2 - offset, y2).
-    const c1x = x1 + offset
-    const c2x = x2 - offset
-    let px = x1
-    let py = y1
-    for (let s = 1; s <= steps; s++) {
-      const t = s / steps
-      const u = 1 - t
-      const a = u * u * u
-      const b = 3 * u * u * t
-      const c = 3 * u * t * t
-      const d = t * t * t
-      const x = s === steps ? x2 : a * x1 + b * c1x + c * c2x + d * x2
-      const y = s === steps ? y2 : a * y1 + b * y1 + c * y2 + d * y2
-      out[o] = px
-      out[o + 1] = py
-      out[o + 2] = x
-      out[o + 3] = y
-      if (colors && outColors) outColors.set(colors.subarray(i * 4, i * 4 + 4), o)
-      o += 4
-      px = x
-      py = y
-    }
+  const out = new Float32Array(count * steps * 4)
+  for (let i = 0; i < count; i++) writeCurve(out, lines, i, steps)
+  return { segments: out, colors: colors ? repeatColors(colors, count, steps) : null }
+}
+
+/** Writes the `steps` segments of the line `i` to its place in `out`. */
+function writeCurve(out: Float32Array, lines: Float32Array, i: number, steps: number): void {
+  const x1 = lines[i * 4]!
+  const y1 = lines[i * 4 + 1]!
+  const x2 = lines[i * 4 + 2]!
+  const y2 = lines[i * 4 + 3]!
+  const offset = Math.abs(x2 - x1) / 2
+  // The control points: (x1 + offset, y1) and (x2 - offset, y2).
+  const c1x = x1 + offset
+  const c2x = x2 - offset
+  let o = i * steps * 4
+  let px = x1
+  let py = y1
+  for (let s = 1; s <= steps; s++) {
+    const t = s / steps
+    const u = 1 - t
+    const a = u * u * u
+    const b = 3 * u * u * t
+    const c = 3 * u * t * t
+    const d = t * t * t
+    const x = s === steps ? x2 : a * x1 + b * c1x + c * c2x + d * x2
+    const y = s === steps ? y2 : a * y1 + b * y1 + c * y2 + d * y2
+    out[o++] = px
+    out[o++] = py
+    out[o++] = x
+    out[o++] = y
+    px = x
+    py = y
   }
-  return { segments: out, colors: outColors }
+}
+
+/** The color of each of `count` lines, `steps` times. */
+function repeatColors(colors: Float32Array, count: number, steps: number): Float32Array {
+  const out = new Float32Array(count * steps * 4)
+  for (let i = 0; i < count; i++) {
+    const color = colors.subarray(i * 4, i * 4 + 4)
+    for (let s = 0; s < steps; s++) out.set(color, (i * steps + s) * 4)
+  }
+  return out
+}
+
+/** The lines of a `setLines` call, as both renderers draw them. */
+export interface ResolvedLines {
+  segments: Float32Array
+  colors: ResolvedColors
+  width: number
+}
+
+/** The straight segments, the colors and the width of the lines: a curve gives its segments. */
+export function resolveLines(
+  data: Float32Array,
+  options: { colors?: ColorInput; width?: number; curve?: boolean; segments?: number },
+  fallback: RGBA,
+): ResolvedLines {
+  const colors = resolveColors(options.colors, countOf(data, 4, 'lines'), fallback)
+  const width = options.width ?? 1
+  if (!options.curve) return { segments: data, colors, width }
+  const perLine = 'perItem' in colors ? colors.perItem : undefined
+  const curved = tessellateCurves(data, options.segments ?? 16, perLine)
+  return {
+    segments: curved.segments,
+    colors: curved.colors ? { perItem: curved.colors } : colors,
+    width,
+  }
+}
+
+/** The color of the items that have none. */
+const GREY: RGBA = [0.55, 0.55, 0.55, 1]
+
+/** The colors of the items with no color, from the options of a renderer. */
+export function defaultColors(options: { boxColor?: RGBA; lineColor?: RGBA; pointColor?: RGBA }): {
+  box: RGBA
+  line: RGBA
+  point: RGBA
+} {
+  return {
+    box: options.boxColor ?? GREY,
+    line: options.lineColor ?? GREY,
+    point: options.pointColor ?? GREY,
+  }
 }
 
 /**
