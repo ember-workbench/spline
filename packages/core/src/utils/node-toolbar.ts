@@ -1,6 +1,7 @@
 // Ported from @xyflow/system (MIT, Copyright (c) 2019-2025 webkid GmbH), packages/system/src/utils/node-toolbar.ts @ 1.0.1.
 import { Position, type Rect, type Viewport, type Align } from '../'
 
+// skillsaw-exempt CQ-PARAM: an exported function of the port, with the parameters of upstream
 export function getNodeToolbarTransform(
   nodeRect: Rect,
   viewport: Viewport,

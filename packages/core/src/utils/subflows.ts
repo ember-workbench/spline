@@ -2,6 +2,7 @@
 import type { InternalNodeBase, NodeLookup, NodeOrigin } from '../types'
 import { getNodeDimensions } from './general'
 
+// skillsaw-exempt CQ-PARAM: an exported function of the port, with the parameters of upstream
 export function changeParentNode(
   nodeId: string,
   nodeLookup: NodeLookup<InternalNodeBase>,

@@ -48,6 +48,34 @@ export type ZoomPanValues = {
   } | null
 }
 
+/*
+ * Cache the pane extent and refresh it from a ResizeObserver. Otherwise d3-zoom falls back to its
+ * defaultExtent, which reads clientWidth/clientHeight and forces a synchronous layout while panning
+ * and pinching. The observer stays connected while zooming is paused during a user selection, so the
+ * cache stays fresh, and is disconnected in destroy().
+ */
+function createExtentCache(domNode: Element, { width, height }: { width: number; height: number }) {
+  const extentOf = (width: number, height: number): CoordinateExtent => [
+    [0, 0],
+    [width, height],
+  ]
+  const cache = { extent: extentOf(width, height), disconnect: () => {} }
+
+  if (typeof ResizeObserver !== 'undefined') {
+    const observer = new ResizeObserver(entries => {
+      const entry = entries[0]
+      // test mocks may call back without contentRect
+      if (entry?.contentRect) {
+        cache.extent = extentOf(entry.contentRect.width, entry.contentRect.height)
+      }
+    })
+    observer.observe(domNode)
+    cache.disconnect = () => observer.disconnect()
+  }
+
+  return cache
+}
+
 export function XYPanZoom({
   domNode,
   minZoom,
@@ -70,33 +98,10 @@ export function XYPanZoom({
   }
   const bbox = domNode.getBoundingClientRect()
 
-  /*
-   * Cache the pane extent and refresh it from a ResizeObserver. Otherwise d3-zoom falls back to its
-   * defaultExtent, which reads clientWidth/clientHeight and forces a synchronous layout while panning
-   * and pinching. The observer stays connected while zooming is paused during a user selection, so the
-   * cache stays fresh, and is disconnected in destroy().
-   */
-  let cachedExtent: CoordinateExtent = [
-    [0, 0],
-    [bbox.width, bbox.height],
-  ]
-  const extentResizeObserver =
-    typeof ResizeObserver !== 'undefined'
-      ? new ResizeObserver(entries => {
-          const entry = entries[0]
-          // test mocks may call back without contentRect
-          if (entry?.contentRect) {
-            cachedExtent = [
-              [0, 0],
-              [entry.contentRect.width, entry.contentRect.height],
-            ]
-          }
-        })
-      : null
-  extentResizeObserver?.observe(domNode)
+  const extentCache = createExtentCache(domNode, bbox)
 
   const d3ZoomInstance = zoom()
-    .extent(() => cachedExtent)
+    .extent(() => extentCache.extent)
     .scaleExtent([minZoom, maxZoom])
     .translateExtent(translateExtent)
     // Spline (ADR-0001): listen for touch on each device. The default of d3-zoom listens only
@@ -137,106 +142,68 @@ export function XYPanZoom({
     return false
   }
 
+  /** The handler of the wheel: a pan with `panOnScroll`, or a zoom. */
+  function getWheelHandler(options: PanZoomUpdateOptions) {
+    const isPanOnScroll =
+      options.panOnScroll && !options.zoomActivationKeyPressed && !options.userSelectionActive
+
+    return isPanOnScroll
+      ? createPanOnScrollHandler({
+          ...options,
+          zoomPanValues,
+          d3Selection,
+          d3Zoom: d3ZoomInstance,
+          onPanZoomStart,
+          onPanZoom,
+          onPanZoomEnd,
+        })
+      : createZoomOnScrollHandler({ ...options, d3ZoomHandler })
+  }
+
+  /** Sets the handlers of the start, the moves and the end of a pan or a zoom. */
+  function setGestureHandlers(options: PanZoomUpdateOptions, paneDragThreshold: number) {
+    const shared = { zoomPanValues, paneDragThreshold, onDraggingChange, onPanZoomStart }
+
+    d3ZoomInstance.on('start', createPanZoomStartHandler(shared))
+    d3ZoomInstance.on(
+      'zoom',
+      createPanZoomHandler({
+        ...shared,
+        d3Selection,
+        onPanZoom,
+        onTransformChange: options.onTransformChange,
+      }),
+    )
+    d3ZoomInstance.on(
+      'end',
+      createPanZoomEndHandler({
+        zoomPanValues,
+        panOnDrag: options.panOnDrag,
+        panOnScroll: options.panOnScroll,
+        onPaneContextMenu: options.onPaneContextMenu,
+        onPanZoomEnd,
+        onDraggingChange,
+      }),
+    )
+  }
+
   // public functions
-  function update({
-    noWheelClassName,
-    noPanClassName,
-    onPaneContextMenu,
-    userSelectionActive,
-    panOnScroll,
-    panOnDrag,
-    panOnScrollMode,
-    panOnScrollSpeed,
-    preventScrolling,
-    zoomOnPinch,
-    zoomOnScroll,
-    zoomOnDoubleClick,
-    panActivationKeyPressed = false,
-    zoomActivationKeyPressed,
-    lib,
-    onTransformChange,
-    connectionInProgress,
-    paneDragThreshold,
-  }: PanZoomUpdateOptions) {
+  function update(options: PanZoomUpdateOptions) {
+    const { userSelectionActive, paneDragThreshold, zoomOnDoubleClick } = options
     if (userSelectionActive && !zoomPanValues.isZoomingOrPanning) {
       // pause zooming during a user selection
       d3ZoomInstance.on('zoom', null)
     }
 
-    const isPanOnScroll = panOnScroll && !zoomActivationKeyPressed && !userSelectionActive
-
     const dragThreshold =
       isNumeric(paneDragThreshold) && paneDragThreshold > 0 ? paneDragThreshold : 0
     d3ZoomInstance.clickDistance(dragThreshold)
 
-    const wheelHandler = isPanOnScroll
-      ? createPanOnScrollHandler({
-          zoomPanValues,
-          noWheelClassName,
-          d3Selection,
-          d3Zoom: d3ZoomInstance,
-          panOnScrollMode,
-          panOnScrollSpeed,
-          zoomOnPinch,
-          onPanZoomStart,
-          onPanZoom,
-          onPanZoomEnd,
-        })
-      : createZoomOnScrollHandler({
-          noWheelClassName,
-          preventScrolling,
-          d3ZoomHandler,
-        })
+    d3Selection.on('wheel.zoom', getWheelHandler(options), { passive: false })
+    setGestureHandlers(options, dragThreshold)
 
-    d3Selection.on('wheel.zoom', wheelHandler, { passive: false })
-
-    // pan zoom start
-    const startHandler = createPanZoomStartHandler({
-      zoomPanValues,
-      paneDragThreshold: dragThreshold,
-      onDraggingChange,
-      onPanZoomStart,
-    })
-    d3ZoomInstance.on('start', startHandler)
-
-    // pan zoom
-    const panZoomHandler = createPanZoomHandler({
-      zoomPanValues,
-      d3Selection,
-      paneDragThreshold: dragThreshold,
-      onPanZoomStart,
-      onPanZoom,
-      onDraggingChange,
-      onTransformChange,
-    })
-    d3ZoomInstance.on('zoom', panZoomHandler)
-
-    // pan zoom end
-    const panZoomEndHandler = createPanZoomEndHandler({
-      zoomPanValues,
-      panOnDrag,
-      panOnScroll,
-      onPaneContextMenu,
-      onPanZoomEnd,
-      onDraggingChange,
-    })
-    d3ZoomInstance.on('end', panZoomEndHandler)
-
-    const filter = createFilter({
-      panActivationKeyPressed,
-      zoomActivationKeyPressed,
-      panOnDrag,
-      zoomOnScroll,
-      panOnScroll,
-      zoomOnDoubleClick,
-      zoomOnPinch,
-      userSelectionActive,
-      noPanClassName,
-      noWheelClassName,
-      lib,
-      connectionInProgress,
-    })
-    d3ZoomInstance.filter(filter)
+    const { panActivationKeyPressed = false } = options
+    d3ZoomInstance.filter(createFilter({ ...options, panActivationKeyPressed }))
 
     /*
      * We cannot add zoomOnDoubleClick to the filter above because
@@ -252,7 +219,7 @@ export function XYPanZoom({
 
   function destroy() {
     d3ZoomInstance.on('zoom', null)
-    extentResizeObserver?.disconnect()
+    extentCache.disconnect()
   }
 
   async function setViewportConstrained(

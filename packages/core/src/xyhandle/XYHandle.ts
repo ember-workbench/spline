@@ -13,6 +13,7 @@ import {
   oppositePosition,
   type ConnectionInProgress,
   type HandleBounds,
+  type HandleType,
   type Connection,
   type NodeBase,
   type EdgeBase,
@@ -131,14 +132,16 @@ function onPointerDown<NodeType extends NodeBase = NodeBase, EdgeType extends Ed
     startConnection()
   }
 
+  function crossesThreshold(event: MouseEvent | TouchEvent) {
+    const { x: evtX, y: evtY } = getEventPosition(event)
+    const dx = evtX - x
+    const dy = evtY - y
+    return dx * dx + dy * dy > dragThreshold * dragThreshold
+  }
+
   function onPointerMove(event: MouseEvent | TouchEvent) {
     if (!connectionStarted) {
-      const { x: evtX, y: evtY } = getEventPosition(event)
-      const dx = evtX - x
-      const dy = evtY - y
-      const nextConnectionStarted = dx * dx + dy * dy > dragThreshold * dragThreshold
-
-      if (!nextConnectionStarted) {
+      if (!crossesThreshold(event)) {
         return
       }
 
@@ -186,25 +189,46 @@ function onPointerDown<NodeType extends NodeBase = NodeBase, EdgeType extends Ed
       ? getHandlePosition(fromInternalNode, fromHandle, Position.Left, true)
       : previousConnection.from
 
+    const { toHandle } = result
     const newConnection = {
       ...previousConnection,
       from,
       isValid,
       to:
-        result.toHandle && isValid
-          ? rendererPointToPoint({ x: result.toHandle.x, y: result.toHandle.y }, transform)
+        toHandle && isValid
+          ? rendererPointToPoint({ x: toHandle.x, y: toHandle.y }, transform)
           : position,
-      toHandle: result.toHandle,
-      toPosition:
-        isValid && result.toHandle
-          ? result.toHandle.position
-          : oppositePosition[fromHandle.position],
-      toNode: result.toHandle ? nodeLookup.get(result.toHandle.nodeId)! : null,
+      toHandle,
+      toPosition: isValid && toHandle ? toHandle.position : oppositePosition[fromHandle.position],
+      toNode: toHandle ? nodeLookup.get(toHandle.nodeId)! : null,
       pointer: position,
     }
 
     updateConnection(newConnection)
     previousConnection = newConnection
+  }
+
+  function endConnection(event: MouseEvent | TouchEvent) {
+    if ((closestHandle || resultHandleDomNode) && connection && isValid) {
+      onConnect?.(connection)
+    }
+
+    /*
+     * it's important to get a fresh reference from the store here
+     * in order to get the latest state of onConnectEnd
+     */
+    const { inProgress: _inProgress, ...connectionState } = previousConnection
+    const finalConnectionState = {
+      ...connectionState,
+      to: pointToRendererPoint(previousConnection.to, getTransform()),
+      toPosition: previousConnection.toHandle ? previousConnection.toPosition : null,
+    }
+
+    onConnectEnd?.(event, finalConnectionState)
+
+    if (edgeUpdaterType) {
+      onReconnectEnd?.(event, finalConnectionState)
+    }
   }
 
   function onPointerUp(event: MouseEvent | TouchEvent) {
@@ -214,26 +238,7 @@ function onPointerDown<NodeType extends NodeBase = NodeBase, EdgeType extends Ed
     }
 
     if (connectionStarted) {
-      if ((closestHandle || resultHandleDomNode) && connection && isValid) {
-        onConnect?.(connection)
-      }
-
-      /*
-       * it's important to get a fresh reference from the store here
-       * in order to get the latest state of onConnectEnd
-       */
-      const { inProgress: _inProgress, ...connectionState } = previousConnection
-      const finalConnectionState = {
-        ...connectionState,
-        to: pointToRendererPoint(previousConnection.to, getTransform()),
-        toPosition: previousConnection.toHandle ? previousConnection.toPosition : null,
-      }
-
-      onConnectEnd?.(event, finalConnectionState)
-
-      if (edgeUpdaterType) {
-        onReconnectEnd?.(event, finalConnectionState)
-      }
+      endConnection(event)
     }
 
     cancelConnection()
@@ -257,38 +262,51 @@ function onPointerDown<NodeType extends NodeBase = NodeBase, EdgeType extends Ed
   doc.addEventListener('touchend', onPointerUp as EventListener)
 }
 
-// checks if  and returns connection in form of an object { source: 123, target: 312 }
-function isValidHandle<NodeType extends NodeBase = NodeBase, EdgeType extends EdgeBase = EdgeBase>(
+/**
+ * The handle element for a pointer. We always want to prioritize the handle below the mouse cursor
+ * over the closest distance handle, because it could be that the center of another handle is closer
+ * to the mouse pointer than the handle below the cursor
+ */
+function getHandleToCheck<NodeType extends NodeBase, EdgeType extends EdgeBase>(
   event: MouseEvent | TouchEvent,
-  {
-    handle,
-    connectionMode,
-    fromNodeId,
-    fromHandleId,
-    fromType,
-    doc,
-    lib,
-    flowId,
-    isValidConnection = alwaysValid,
-    nodeLookup,
-  }: IsValidParams<NodeType, EdgeType>,
-) {
-  const isTarget = fromType === 'target'
+  { handle, doc, lib, flowId }: IsValidParams<NodeType, EdgeType>,
+): Element | null {
   const handleDomNode = handle
     ? doc.querySelector(
-        `.${lib}-flow__handle[data-id="${flowId}-${handle?.nodeId}-${handle?.id}-${handle?.type}"]`,
+        `.${lib}-flow__handle[data-id="${flowId}-${handle.nodeId}-${handle.id}-${handle.type}"]`,
       )
     : null
 
   const { x, y } = getEventPosition(event)
   const handleBelow = doc.elementFromPoint(x, y)
-  /*
-   * we always want to prioritize the handle below the mouse cursor over the closest distance handle,
-   * because it could be that the center of another handle is closer to the mouse pointer than the handle below the cursor
-   */
-  const handleToCheck = handleBelow?.classList.contains(`${lib}-flow__handle`)
-    ? handleBelow
-    : handleDomNode
+
+  return handleBelow?.classList.contains(`${lib}-flow__handle`) ? handleBelow : handleDomNode
+}
+
+/** True when the connection mode and the classes of a handle element allow a connection to it. */
+function isConnectable<NodeType extends NodeBase, EdgeType extends EdgeBase>(
+  handleDomNode: Element,
+  to: { nodeId: string; type: HandleType; id: string | null },
+  { connectionMode, fromType, fromNodeId, fromHandleId }: IsValidParams<NodeType, EdgeType>,
+): boolean {
+  const { classList } = handleDomNode
+  if (!classList.contains('connectable') || !classList.contains('connectableend')) {
+    return false
+  }
+
+  // in strict mode we don't allow target to target or source to source connections
+  return connectionMode === ConnectionMode.Strict
+    ? to.type === (fromType === 'target' ? 'source' : 'target')
+    : to.nodeId !== fromNodeId || to.id !== fromHandleId
+}
+
+// checks if  and returns connection in form of an object { source: 123, target: 312 }
+function isValidHandle<NodeType extends NodeBase = NodeBase, EdgeType extends EdgeBase = EdgeBase>(
+  event: MouseEvent | TouchEvent,
+  params: IsValidParams<NodeType, EdgeType>,
+) {
+  const { fromNodeId, fromHandleId, isValidConnection = alwaysValid } = params
+  const handleToCheck = getHandleToCheck(event, params)
 
   const result: Result = {
     handleDomNode: handleToCheck,
@@ -297,45 +315,23 @@ function isValidHandle<NodeType extends NodeBase = NodeBase, EdgeType extends Ed
     toHandle: null,
   }
 
-  if (handleToCheck) {
-    const handleType = getHandleType(undefined, handleToCheck)
-    const handleNodeId = handleToCheck.getAttribute('data-nodeid')
-    const handleId = handleToCheck.getAttribute('data-handleid')
-    const connectable = handleToCheck.classList.contains('connectable')
-    const connectableEnd = handleToCheck.classList.contains('connectableend')
+  const type = getHandleType(undefined, handleToCheck)
+  const nodeId = handleToCheck?.getAttribute('data-nodeid')
 
-    if (!handleNodeId || !handleType) {
-      return result
-    }
-
-    const connection: Connection = {
-      source: isTarget ? handleNodeId : fromNodeId,
-      sourceHandle: isTarget ? handleId : fromHandleId,
-      target: isTarget ? fromNodeId : handleNodeId,
-      targetHandle: isTarget ? fromHandleId : handleId,
-    }
-
-    result.connection = connection
-
-    const isConnectable = connectable && connectableEnd
-    // in strict mode we don't allow target to target or source to source connections
-    const isValid =
-      isConnectable &&
-      (connectionMode === ConnectionMode.Strict
-        ? (isTarget && handleType === 'source') || (!isTarget && handleType === 'target')
-        : handleNodeId !== fromNodeId || handleId !== fromHandleId)
-
-    result.isValid = isValid && isValidConnection(connection)
-
-    result.toHandle = getHandle(
-      handleNodeId,
-      handleType,
-      handleId,
-      nodeLookup,
-      connectionMode,
-      true,
-    )
+  if (!handleToCheck || !nodeId || !type) {
+    return result
   }
+
+  const id = handleToCheck.getAttribute('data-handleid')
+  const connection: Connection =
+    params.fromType === 'target'
+      ? { source: nodeId, sourceHandle: id, target: fromNodeId, targetHandle: fromHandleId }
+      : { source: fromNodeId, sourceHandle: fromHandleId, target: nodeId, targetHandle: id }
+
+  result.connection = connection
+  result.isValid =
+    isConnectable(handleToCheck, { nodeId, type, id }, params) && isValidConnection(connection)
+  result.toHandle = getHandle(nodeId, type, id, params.nodeLookup, params.connectionMode, true)
 
   return result
 }

@@ -318,14 +318,14 @@ function isNodeInside(node: InternalNodeBase, pane: Rect, partially: boolean): b
 }
 
 // skillsaw-exempt CQ-PARAM: an exported function of the port, with the parameters of upstream
-export const getNodesInside = <NodeType extends NodeBase = NodeBase>(
+export function getNodesInside<NodeType extends NodeBase = NodeBase>(
   nodes: Map<string, InternalNodeBase<NodeType>>,
   rect: Rect,
   [tx, ty, tScale]: Transform = [0, 0, 1],
   partially = false,
   // set excludeNonSelectableNodes if you want to pay attention to the nodes "selectable" attribute
   excludeNonSelectableNodes = false,
-): InternalNodeBase<NodeType>[] => {
+): InternalNodeBase<NodeType>[] {
   // viewport in flow coordinates
   const pane = {
     x: (rect.x - tx) / tScale,

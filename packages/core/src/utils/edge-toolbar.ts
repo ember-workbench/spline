@@ -11,6 +11,7 @@ const alignYToPercent: Record<'top' | 'center' | 'bottom', number> = {
   bottom: 100,
 }
 
+// skillsaw-exempt CQ-PARAM: an exported function of the port, with the parameters of upstream
 export function getEdgeToolbarTransform(
   x: number,
   y: number,

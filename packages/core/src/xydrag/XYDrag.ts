@@ -14,6 +14,7 @@ import {
 } from '../utils'
 import { calculateSnapOffset, getDragItems, getEventHandlerParams, hasSelector } from './utils'
 import type {
+  Box,
   NodeBase,
   NodeDragItem,
   UseDragEvent,
@@ -88,6 +89,88 @@ export type XYDragParams<
   autoPanSpeed?: number
 }
 
+type DragHandlers<NodeType extends NodeBase> = {
+  onDrag?: OnDrag<NodeType>
+  onNodeDrag?: OnNodeDrag<NodeType>
+  onSelectionDrag?: OnSelectionDrag<NodeType>
+}
+
+/** What `moveDragItems` needs from the store. */
+type MoveItems<NodeType extends NodeBase> = Pick<
+  StoreItems<NodeType>,
+  'nodeLookup' | 'nodeExtent' | 'snapGrid' | 'snapToGrid' | 'nodeOrigin' | 'onError'
+>
+
+/** The extent of a node in a selection: the whole selection stays in `nodeExtent`. */
+function getSelectionExtent(
+  { internals, measured }: NodeDragItem,
+  nodesBox: Box,
+  nodeExtent: CoordinateExtent,
+): CoordinateExtent {
+  const { positionAbsolute } = internals
+  const x1 = positionAbsolute.x - nodesBox.x + nodeExtent[0][0]
+  const x2 = positionAbsolute.x + measured.width - nodesBox.x2 + nodeExtent[1][0]
+
+  const y1 = positionAbsolute.y - nodesBox.y + nodeExtent[0][1]
+  const y2 = positionAbsolute.y + measured.height - nodesBox.y2 + nodeExtent[1][1]
+
+  return [
+    [x1, y1],
+    [x2, y2],
+  ]
+}
+
+/** Moves the dragged nodes to the pointer. Returns true when a position changed. */
+function moveDragItems<NodeType extends NodeBase>(
+  dragItems: Map<string, NodeDragItem>,
+  { x, y }: XYPosition,
+  { nodeLookup, nodeExtent, snapGrid, snapToGrid, nodeOrigin, onError }: MoveItems<NodeType>,
+): boolean {
+  const isMultiDrag = dragItems.size > 1
+  const nodesBox = isMultiDrag && nodeExtent ? rectToBox(getInternalNodesBounds(dragItems)) : null
+  const multiDragSnapOffset =
+    isMultiDrag && snapToGrid ? calculateSnapOffset({ dragItems, snapGrid, x, y }) : null
+  let hasChange = false
+
+  const snap = (position: XYPosition) =>
+    multiDragSnapOffset
+      ? {
+          x: Math.round(position.x + multiDragSnapOffset.x),
+          y: Math.round(position.y + multiDragSnapOffset.y),
+        }
+      : snapPosition(position, snapGrid)
+
+  for (const [id, dragItem] of dragItems) {
+    /*
+     * if the node is not in the nodeLookup anymore, it was probably deleted while dragging
+     */
+    if (!nodeLookup.has(id)) {
+      continue
+    }
+
+    const nextPosition = { x: x - dragItem.distance.x, y: y - dragItem.distance.y }
+    const { position, positionAbsolute } = calculateNodePosition({
+      nodeId: id,
+      nextPosition: snapToGrid ? snap(nextPosition) : nextPosition,
+      nodeLookup,
+      nodeExtent:
+        nodesBox && !dragItem.extent
+          ? getSelectionExtent(dragItem, nodesBox, nodeExtent)
+          : nodeExtent,
+      nodeOrigin,
+      onError,
+    })
+
+    // we want to make sure that we only fire a change event when there is a change
+    hasChange ||= dragItem.position.x !== position.x || dragItem.position.y !== position.y
+
+    dragItem.position = position
+    dragItem.internals.positionAbsolute = positionAbsolute
+  }
+
+  return hasChange
+}
+
 export type XYDragInstance = {
   update: (params: DragUpdateParams) => void
   destroy: () => void
@@ -146,84 +229,11 @@ export function XYDrag<NodeType extends NodeBase = NodeBase, EdgeType extends Ed
   }
 
   function updateNodes({ x, y }: XYPosition) {
-    const {
-      nodeLookup,
-      nodeExtent,
-      snapGrid,
-      snapToGrid,
-      nodeOrigin,
-      onNodeDrag,
-      onSelectionDrag,
-      onError,
-      updateNodePositions,
-    } = getStoreItems()
+    const { nodeLookup, onNodeDrag, onSelectionDrag, updateNodePositions, ...items } =
+      getStoreItems()
 
     lastPos = { x, y }
-    let hasChange = false
-
-    const isMultiDrag = dragItems.size > 1
-    const nodesBox = isMultiDrag && nodeExtent ? rectToBox(getInternalNodesBounds(dragItems)) : null
-    const multiDragSnapOffset =
-      isMultiDrag && snapToGrid
-        ? calculateSnapOffset({
-            dragItems,
-            snapGrid,
-            x,
-            y,
-          })
-        : null
-
-    for (const [id, dragItem] of dragItems) {
-      /*
-       * if the node is not in the nodeLookup anymore, it was probably deleted while dragging
-       */
-      if (!nodeLookup.has(id)) {
-        continue
-      }
-
-      let nextPosition = { x: x - dragItem.distance.x, y: y - dragItem.distance.y }
-      if (snapToGrid) {
-        nextPosition = multiDragSnapOffset
-          ? {
-              x: Math.round(nextPosition.x + multiDragSnapOffset.x),
-              y: Math.round(nextPosition.y + multiDragSnapOffset.y),
-            }
-          : snapPosition(nextPosition, snapGrid)
-      }
-
-      let adjustedNodeExtent: CoordinateExtent | null = null
-
-      if (isMultiDrag && nodeExtent && !dragItem.extent && nodesBox) {
-        const { positionAbsolute } = dragItem.internals
-        const x1 = positionAbsolute.x - nodesBox.x + nodeExtent[0][0]
-        const x2 = positionAbsolute.x + dragItem.measured.width - nodesBox.x2 + nodeExtent[1][0]
-
-        const y1 = positionAbsolute.y - nodesBox.y + nodeExtent[0][1]
-        const y2 = positionAbsolute.y + dragItem.measured.height - nodesBox.y2 + nodeExtent[1][1]
-
-        adjustedNodeExtent = [
-          [x1, y1],
-          [x2, y2],
-        ]
-      }
-
-      const { position, positionAbsolute } = calculateNodePosition({
-        nodeId: id,
-        nextPosition,
-        nodeLookup,
-        nodeExtent: adjustedNodeExtent ? adjustedNodeExtent : nodeExtent,
-        nodeOrigin,
-        onError,
-      })
-
-      // we want to make sure that we only fire a change event when there is a change
-      hasChange =
-        hasChange || dragItem.position.x !== position.x || dragItem.position.y !== position.y
-
-      dragItem.position = position
-      dragItem.internals.positionAbsolute = positionAbsolute
-    }
-
+    const hasChange = moveDragItems(dragItems, { x, y }, { ...items, nodeLookup })
     nodePositionsChanged = nodePositionsChanged || hasChange
 
     if (!hasChange) {
@@ -232,19 +242,34 @@ export function XYDrag<NodeType extends NodeBase = NodeBase, EdgeType extends Ed
 
     updateNodePositions(dragItems, true)
 
-    if (dragEvent && (onDrag || onNodeDrag || (!nodeId && onSelectionDrag))) {
-      const [currentNode, currentNodes] = getEventHandlerParams({
-        nodeId,
-        dragItems,
-        nodeLookup,
-      })
+    if (dragEvent) {
+      notify(dragEvent, nodeLookup, { onDrag, onNodeDrag, onSelectionDrag })
+    }
+  }
 
-      onDrag?.(dragEvent, dragItems, currentNode, currentNodes)
-      onNodeDrag?.(dragEvent, currentNode, currentNodes)
+  /** Calls the handlers of a drag event with the dragged nodes. */
+  function notify(
+    sourceEvent: MouseEvent | TouchEvent,
+    nodeLookup: Map<string, InternalNodeBase<NodeType>>,
+    { onDrag, onNodeDrag, onSelectionDrag }: DragHandlers<NodeType>,
+    dragging = true,
+  ) {
+    if (!onDrag && !onNodeDrag && (nodeId || !onSelectionDrag)) {
+      return
+    }
 
-      if (!nodeId) {
-        onSelectionDrag?.(dragEvent, currentNodes)
-      }
+    const [currentNode, currentNodes] = getEventHandlerParams({
+      nodeId,
+      dragItems,
+      nodeLookup,
+      dragging,
+    })
+
+    onDrag?.(sourceEvent, dragItems, currentNode, currentNodes)
+    onNodeDrag?.(sourceEvent, currentNode, currentNodes)
+
+    if (!nodeId) {
+      onSelectionDrag?.(sourceEvent, currentNodes)
     }
   }
 
@@ -297,11 +322,9 @@ export function XYDrag<NodeType extends NodeBase = NodeBase, EdgeType extends Ed
     const isUnselectedNodeDrag =
       !!nodeId && !multiSelectionActive && !nodeLookup.get(nodeId)?.selected
 
-    if ((!selectNodesOnDrag || !isSelectable) && !multiSelectionActive && nodeId) {
-      if (!nodeLookup.get(nodeId)?.selected) {
-        // we need to reset selected nodes when selectNodesOnDrag=false
-        unselectNodesAndEdges()
-      }
+    if (isUnselectedNodeDrag && (!selectNodesOnDrag || !isSelectable)) {
+      // we need to reset selected nodes when selectNodesOnDrag=false
+      unselectNodesAndEdges()
     }
 
     if (isSelectable && selectNodesOnDrag && nodeId) {
@@ -317,23 +340,29 @@ export function XYDrag<NodeType extends NodeBase = NodeBase, EdgeType extends Ed
     lastPos = pointerPos
     dragItems = getDragItems(nodeLookup, nodesDraggable, pointerPos, nodeId, isUnselectedNodeDrag)
 
-    if (
-      dragItems.size > 0 &&
-      (onDragStart || onNodeDragStart || (!nodeId && onSelectionDragStart))
-    ) {
-      const [currentNode, currentNodes] = getEventHandlerParams({
-        nodeId,
-        dragItems,
-        nodeLookup,
+    if (dragItems.size > 0) {
+      notify(event.sourceEvent, nodeLookup, {
+        onDrag: onDragStart,
+        onNodeDrag: onNodeDragStart,
+        onSelectionDrag: onSelectionDragStart,
       })
-
-      onDragStart?.(event.sourceEvent, dragItems, currentNode, currentNodes)
-      onNodeDragStart?.(event.sourceEvent, currentNode, currentNodes)
-
-      if (!nodeId) {
-        onSelectionDragStart?.(event.sourceEvent, currentNodes)
-      }
     }
+  }
+
+  /** True for a drag that must end: with a second finger, or when the user deleted the node. */
+  function isAborted(event: MouseEvent | TouchEvent, nodeLookup: Map<string, InternalNodeBase>) {
+    const isMultiTouch =
+      isTouchEvent(event) && event.type === 'touchmove' && event.touches.length > 1
+    return isMultiTouch || (!!nodeId && !nodeLookup.has(nodeId))
+  }
+
+  /** True when the pointer moved more than `threshold` from the start. */
+  function crossesThreshold(event: MouseEvent | TouchEvent, threshold: number) {
+    // Calculate distance in client coordinates for consistent drag threshold behavior across zoom levels
+    const currentMousePosition = getEventPosition(event, containerBounds!)
+    const dx = currentMousePosition.x - initialMousePosition.x
+    const dy = currentMousePosition.y - initialMousePosition.y
+    return Math.hypot(dx, dy) > threshold
   }
 
   const d3DragInstance = drag()
@@ -372,13 +401,8 @@ export function XYDrag<NodeType extends NodeBase = NodeBase, EdgeType extends Ed
         containerBounds,
       })
 
-      if (
-        (isTouchEvent(dragEvent) &&
-          dragEvent.type === 'touchmove' &&
-          dragEvent.touches.length > 1) ||
-        // if user deletes a node while dragging, we need to abort the drag to prevent errors
-        (nodeId && !nodeLookup.has(nodeId))
-      ) {
+      // if user deletes a node while dragging, we need to abort the drag to prevent errors
+      if (isAborted(dragEvent, nodeLookup)) {
         abortDrag = true
       }
 
@@ -391,16 +415,8 @@ export function XYDrag<NodeType extends NodeBase = NodeBase, EdgeType extends Ed
         void autoPan()
       }
 
-      if (!dragStarted) {
-        // Calculate distance in client coordinates for consistent drag threshold behavior across zoom levels
-        const currentMousePosition = getEventPosition(event.sourceEvent, containerBounds!)
-        const dx = currentMousePosition.x - initialMousePosition.x
-        const dy = currentMousePosition.y - initialMousePosition.y
-        const distance = Math.hypot(dx, dy)
-
-        if (distance > nodeDragThreshold) {
-          startDrag(event)
-        }
+      if (!dragStarted && crossesThreshold(event.sourceEvent, nodeDragThreshold)) {
+        startDrag(event)
       }
 
       // skip events without movement
@@ -439,21 +455,16 @@ export function XYDrag<NodeType extends NodeBase = NodeBase, EdgeType extends Ed
           nodePositionsChanged = false
         }
 
-        if (onDragStop || onNodeDragStop || (!nodeId && onSelectionDragStop)) {
-          const [currentNode, currentNodes] = getEventHandlerParams({
-            nodeId,
-            dragItems,
-            nodeLookup,
-            dragging: false,
-          })
-
-          onDragStop?.(event.sourceEvent, dragItems, currentNode, currentNodes)
-          onNodeDragStop?.(event.sourceEvent, currentNode, currentNodes)
-
-          if (!nodeId) {
-            onSelectionDragStop?.(event.sourceEvent, currentNodes)
-          }
-        }
+        notify(
+          event.sourceEvent,
+          nodeLookup,
+          {
+            onDrag: onDragStop,
+            onNodeDrag: onNodeDragStop,
+            onSelectionDrag: onSelectionDragStop,
+          },
+          false,
+        )
       }
     })
     .filter((event: MouseEvent) => {

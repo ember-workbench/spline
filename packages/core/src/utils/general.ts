@@ -141,7 +141,7 @@ export const getBoundsOfRects = (rect1: Rect, rect2: Rect): Rect =>
   boxToRect(getBoundsOfBoxes(rectToBox(rect1), rectToBox(rect2)))
 
 // skillsaw-exempt CQ-PARAM: an exported function of the port, with the parameters of upstream
-export const getRectsOverlappingArea = (
+export function getRectsOverlappingArea(
   aX: number,
   aY: number,
   aWidth: number,
@@ -150,7 +150,7 @@ export const getRectsOverlappingArea = (
   bY: number,
   bWidth: number,
   bHeight: number,
-): number => {
+): number {
   const xOverlap = Math.max(0, Math.min(aX + aWidth, bX + bWidth) - Math.max(aX, bX))
   const yOverlap = Math.max(0, Math.min(aY + aHeight, bY + bHeight) - Math.max(aY, bY))
 
@@ -336,14 +336,14 @@ function calculateAppliedPaddings(
  * 1200, 800, 0.5, 2);
  */
 // skillsaw-exempt CQ-PARAM: an exported function of the port, with the parameters of upstream
-export const getViewportForBounds = (
+export function getViewportForBounds(
   bounds: Rect,
   width: number,
   height: number,
   minZoom: number = 0,
   maxZoom: number = Infinity,
   padding: Padding = 0,
-): Viewport => {
+): Viewport {
   // First we resolve all the paddings to actual pixel values
   const p = parsePaddings(padding, width, height)
 

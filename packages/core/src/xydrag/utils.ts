@@ -46,7 +46,33 @@ export function hasSelector(
   return false
 }
 
+function toDragItem(node: InternalNodeBase, mousePos: XYPosition): NodeDragItem {
+  return {
+    id: node.id,
+    position: node.position || { x: 0, y: 0 },
+    distance: {
+      x: mousePos.x - node.internals.positionAbsolute.x,
+      y: mousePos.y - node.internals.positionAbsolute.y,
+    },
+    extent: node.extent,
+    parentId: node.parentId,
+    origin: node.origin,
+    expandParent: node.expandParent,
+    internals: {
+      positionAbsolute: node.internals.positionAbsolute || { x: 0, y: 0 },
+    },
+    measured: {
+      width: node.measured.width ?? 0,
+      height: node.measured.height ?? 0,
+    },
+  }
+}
+
+const isDraggable = (node: NodeBase, nodesDraggable: boolean) =>
+  node.draggable || (nodesDraggable && typeof node.draggable === 'undefined')
+
 // looks for all selected nodes and created a NodeDragItem for each of them
+// skillsaw-exempt CQ-PARAM: an exported function of the port, with the parameters of upstream
 export function getDragItems<NodeType extends NodeBase>(
   nodeLookup: Map<string, InternalNodeBase<NodeType>>,
   nodesDraggable: boolean,
@@ -56,38 +82,15 @@ export function getDragItems<NodeType extends NodeBase>(
 ): Map<string, NodeDragItem> {
   const dragItems = new Map<string, NodeDragItem>()
 
+  // if onlyDragNode is true, only the grabbed node gets dragged, otherwise all selected nodes are dragged with it
+  const isDragged = (node: InternalNodeBase<NodeType>) =>
+    onlyDragNode
+      ? node.id === nodeId
+      : (node.selected || node.id === nodeId) && !isParentSelected(node, nodeLookup)
+
   for (const [id, node] of nodeLookup) {
-    // if onlyDragNode is true, only the grabbed node gets dragged, otherwise all selected nodes are dragged with it
-    const isDragged = onlyDragNode ? node.id === nodeId : node.selected || node.id === nodeId
-
-    if (
-      isDragged &&
-      (onlyDragNode || !node.parentId || !isParentSelected(node, nodeLookup)) &&
-      (node.draggable || (nodesDraggable && typeof node.draggable === 'undefined'))
-    ) {
-      const internalNode = nodeLookup.get(id)
-
-      if (internalNode) {
-        dragItems.set(id, {
-          id,
-          position: internalNode.position || { x: 0, y: 0 },
-          distance: {
-            x: mousePos.x - internalNode.internals.positionAbsolute.x,
-            y: mousePos.y - internalNode.internals.positionAbsolute.y,
-          },
-          extent: internalNode.extent,
-          parentId: internalNode.parentId,
-          origin: internalNode.origin,
-          expandParent: internalNode.expandParent,
-          internals: {
-            positionAbsolute: internalNode.internals.positionAbsolute || { x: 0, y: 0 },
-          },
-          measured: {
-            width: internalNode.measured.width ?? 0,
-            height: internalNode.measured.height ?? 0,
-          },
-        })
-      }
+    if (isDragged(node) && isDraggable(node, nodesDraggable)) {
+      dragItems.set(id, toDragItem(node, mousePos))
     }
   }
 

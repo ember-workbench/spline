@@ -13,11 +13,14 @@ import {
   type OnPanZoom,
   type OnDraggingChange,
   type OnTransformChange,
+  type XYPosition,
 } from '../types'
 import { isRightClickPan, isWrappedWithClass, transformToViewport, wheelDelta } from './utils'
 import { isMacOs } from '../utils'
 import { type XYFlowSourceEvent } from '../utils/events'
 import { type ZoomPanValues } from './XYPanZoom'
+
+type PointerDrag = NonNullable<ZoomPanValues['pointerDrag']>
 
 export type PanOnScrollParams = {
   zoomPanValues: ZoomPanValues
@@ -64,6 +67,26 @@ export type PanZoomEndParams = {
   onPaneContextMenu?: (event: MouseEvent) => void
 }
 
+/** The distance of a scroll on each axis that `panOnScrollMode` allows. */
+function getScrollDelta(event: WheelEvent, panOnScrollMode: PanOnScrollMode): XYPosition {
+  /*
+   * increase scroll speed in firefox
+   * firefox: deltaMode === 1; chrome: deltaMode === 0
+   */
+  const deltaNormalize = event.deltaMode === 1 ? 20 : 1
+  const isVertical = panOnScrollMode === PanOnScrollMode.Vertical
+
+  // this enables vertical scrolling with shift + scroll on windows
+  if (!isMacOs() && event.shiftKey && !isVertical) {
+    return { x: event.deltaY * deltaNormalize, y: 0 }
+  }
+
+  return {
+    x: isVertical ? 0 : event.deltaX * deltaNormalize,
+    y: panOnScrollMode === PanOnScrollMode.Horizontal ? 0 : event.deltaY * deltaNormalize,
+  }
+}
+
 export function createPanOnScrollHandler({
   zoomPanValues,
   noWheelClassName,
@@ -98,24 +121,12 @@ export function createPanOnScrollHandler({
       return
     }
 
-    /*
-     * increase scroll speed in firefox
-     * firefox: deltaMode === 1; chrome: deltaMode === 0
-     */
-    const deltaNormalize = event.deltaMode === 1 ? 20 : 1
-    let deltaX = panOnScrollMode === PanOnScrollMode.Vertical ? 0 : event.deltaX * deltaNormalize
-    let deltaY = panOnScrollMode === PanOnScrollMode.Horizontal ? 0 : event.deltaY * deltaNormalize
-
-    // this enables vertical scrolling with shift + scroll on windows
-    if (!isMacOs() && event.shiftKey && panOnScrollMode !== PanOnScrollMode.Vertical) {
-      deltaX = event.deltaY * deltaNormalize
-      deltaY = 0
-    }
+    const delta = getScrollDelta(event, panOnScrollMode)
 
     d3Zoom.translateBy(
       d3Selection,
-      -(deltaX / currentZoom) * panOnScrollSpeed,
-      -(deltaY / currentZoom) * panOnScrollSpeed,
+      -(delta.x / currentZoom) * panOnScrollSpeed,
+      -(delta.y / currentZoom) * panOnScrollSpeed,
       { internal: true },
     )
 
@@ -216,6 +227,44 @@ function getPointerPosition(sourceEvent: MouseEvent | TouchEvent, touchId: numbe
   return Array.from(sourceEvent.touches).find(touch => touch.identifier === touchId) ?? null
 }
 
+function createPointerDrag(sourceEvent: Event, startTransform: ZoomTransform): PointerDrag {
+  const isTouch = sourceEvent.type === 'touchstart'
+  const touch = isTouch ? (sourceEvent as TouchEvent).touches[0] : null
+  const { clientX, clientY } = touch ?? (sourceEvent as MouseEvent)
+
+  return {
+    isTouch,
+    touchId: touch?.identifier ?? null,
+    startX: clientX,
+    startY: clientY,
+    startTransform,
+    thresholdCrossed: false,
+    lastMove: null,
+    moveStarted: false,
+    dragging: false,
+  }
+}
+
+/** True when a move is so long that the gesture is a drag. */
+function crossesThreshold(
+  sourceEvent: MouseEvent | TouchEvent,
+  pointerDrag: PointerDrag,
+  paneDragThreshold: number,
+): boolean {
+  const position = getPointerPosition(sourceEvent, pointerDrag.touchId)
+  // a pinch (more than one touch) or a lost first touch always starts the gesture
+  const isMultiTouch = 'touches' in sourceEvent && sourceEvent.touches.length > 1
+
+  if (!position || isMultiTouch) {
+    return true
+  }
+
+  const dx = position.clientX - pointerDrag.startX
+  const dy = position.clientY - pointerDrag.startY
+  // same check as d3-zoom's clickDistance, so a gesture is either a click or a drag
+  return dx * dx + dy * dy > paneDragThreshold * paneDragThreshold
+}
+
 export function createPanZoomStartHandler({
   zoomPanValues,
   paneDragThreshold,
@@ -237,23 +286,8 @@ export function createPanZoomStartHandler({
     zoomPanValues.prevViewport = viewport
     zoomPanValues.pointerDrag = null
 
-    const isTouch = sourceEvent.type === 'touchstart'
-
-    if (sourceEvent.type === 'mousedown' || isTouch) {
-      const touch = isTouch ? (sourceEvent as TouchEvent).touches[0] : null
-      const { clientX, clientY } = touch ?? (sourceEvent as MouseEvent)
-
-      zoomPanValues.pointerDrag = {
-        isTouch,
-        touchId: touch?.identifier ?? null,
-        startX: clientX,
-        startY: clientY,
-        startTransform: event.transform,
-        thresholdCrossed: false,
-        lastMove: null,
-        moveStarted: false,
-        dragging: false,
-      }
+    if (sourceEvent.type === 'mousedown' || sourceEvent.type === 'touchstart') {
+      zoomPanValues.pointerDrag = createPointerDrag(sourceEvent, event.transform)
 
       if (paneDragThreshold === 0) {
         startPointerDrag(zoomPanValues, sourceEvent, onDraggingChange, onPanZoomStart)
@@ -275,47 +309,48 @@ export function createPanZoomHandler({
   onPanZoomStart,
   onPanZoom,
 }: PanZoomParams) {
+  /** Follows the pointer. Returns false for a move below the threshold, which moves nothing. */
+  function followPointer(
+    pointerDrag: PointerDrag,
+    sourceEvent: XYFlowSourceEvent | null,
+    transform: ZoomTransform,
+  ): boolean {
+    const isMove = isPointerMove(sourceEvent) && sourceEvent !== pointerDrag.lastMove
+
+    if (isMove) {
+      pointerDrag.lastMove = sourceEvent
+      pointerDrag.thresholdCrossed ||= crossesThreshold(sourceEvent, pointerDrag, paneDragThreshold)
+    }
+
+    if (pointerDrag.dragging) {
+      return true
+    }
+
+    if (!isMove) {
+      // e.g. wheel zoom or setViewport while the pointer is pressed: accept it as the new resting transform
+      pointerDrag.startTransform = transform
+      if (!sourceEvent?.internal) {
+        startMove(zoomPanValues, sourceEvent, onPanZoomStart)
+      }
+      return true
+    }
+
+    if (pointerDrag.thresholdCrossed) {
+      startPointerDrag(zoomPanValues, sourceEvent, onDraggingChange, onPanZoomStart)
+      return true
+    }
+
+    // below the threshold: undo the transform d3-zoom already stored, so it stays in sync with the viewport
+    d3Selection.property('__zoom', pointerDrag.startTransform)
+    return false
+  }
+
   return (event: D3ZoomEvent<HTMLDivElement, unknown>) => {
     const sourceEvent = event.sourceEvent as XYFlowSourceEvent | null
     const pointerDrag = zoomPanValues.pointerDrag
 
-    if (pointerDrag) {
-      const isMove = isPointerMove(sourceEvent) && sourceEvent !== pointerDrag.lastMove
-
-      if (isMove) {
-        pointerDrag.lastMove = sourceEvent
-      }
-
-      if (isMove && !pointerDrag.thresholdCrossed) {
-        const position = getPointerPosition(sourceEvent, pointerDrag.touchId)
-        // a pinch (more than one touch) or a lost first touch always starts the gesture
-        const isMultiTouch = 'touches' in sourceEvent && sourceEvent.touches.length > 1
-
-        if (!position || isMultiTouch) {
-          pointerDrag.thresholdCrossed = true
-        } else {
-          const dx = position.clientX - pointerDrag.startX
-          const dy = position.clientY - pointerDrag.startY
-          // same check as d3-zoom's clickDistance, so a gesture is either a click or a drag
-          pointerDrag.thresholdCrossed = dx * dx + dy * dy > paneDragThreshold * paneDragThreshold
-        }
-      }
-
-      if (!pointerDrag.dragging) {
-        if (!isMove) {
-          // e.g. wheel zoom or setViewport while the pointer is pressed: accept it as the new resting transform
-          pointerDrag.startTransform = event.transform
-          if (!sourceEvent?.internal) {
-            startMove(zoomPanValues, sourceEvent, onPanZoomStart)
-          }
-        } else if (pointerDrag.thresholdCrossed) {
-          startPointerDrag(zoomPanValues, sourceEvent, onDraggingChange, onPanZoomStart)
-        } else {
-          // below the threshold: undo the transform d3-zoom already stored, so it stays in sync with the viewport
-          d3Selection.property('__zoom', pointerDrag.startTransform)
-          return
-        }
-      }
+    if (pointerDrag && !followPointer(pointerDrag, sourceEvent, event.transform)) {
+      return
     }
 
     if (!sourceEvent?.sync) {

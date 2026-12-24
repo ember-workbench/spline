@@ -68,13 +68,14 @@ export const getEventPosition = (event: MouseEvent | TouchEvent, bounds?: DOMRec
  * We store them in the internals object of the node in order to avoid
  * unnecessary recalculations.
  */
-export const getHandleBounds = (
+// skillsaw-exempt CQ-PARAM: an exported function of the port, with the parameters of upstream
+export function getHandleBounds(
   type: 'source' | 'target',
   nodeElement: HTMLDivElement,
   nodeBounds: DOMRect,
   zoom: number,
   nodeId: string,
-): HandleBounds[] | null => {
+): HandleBounds[] | null {
   const handles = nodeElement.querySelectorAll(`.${type}`)
 
   if (!handles || !handles.length) {
