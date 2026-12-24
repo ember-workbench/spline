@@ -128,6 +128,17 @@ const roundPosition = ({ x, y }: XYPosition, offset: XYPosition): XYPosition => 
   y: Math.round(y + offset.y),
 })
 
+/** Snaps the positions of a drag to the grid. The nodes of a selection keep their distances. */
+function createSnap(
+  dragItems: Map<string, NodeDragItem>,
+  { x, y }: XYPosition,
+  snapGrid: SnapGrid,
+) {
+  const offset = dragItems.size > 1 ? calculateSnapOffset({ dragItems, snapGrid, x, y }) : null
+  return (position: XYPosition) =>
+    offset ? roundPosition(position, offset) : snapPosition(position, snapGrid)
+}
+
 /** Moves the dragged nodes to the pointer. Returns true when a position changed. */
 function moveDragItems<NodeType extends NodeBase>(
   dragItems: Map<string, NodeDragItem>,
@@ -136,11 +147,9 @@ function moveDragItems<NodeType extends NodeBase>(
 ): boolean {
   const isMultiDrag = dragItems.size > 1
   const nodesBox = isMultiDrag && nodeExtent ? rectToBox(getInternalNodesBounds(dragItems)) : null
-  const snapOffset = isMultiDrag ? calculateSnapOffset({ dragItems, snapGrid, x, y }) : null
+  const snap = snapToGrid ? createSnap(dragItems, { x, y }, snapGrid) : null
   let hasChange = false
 
-  const snap = (position: XYPosition) =>
-    snapOffset ? roundPosition(position, snapOffset) : snapPosition(position, snapGrid)
   const extentOf = (dragItem: NodeDragItem) =>
     nodesBox && !dragItem.extent ? getSelectionExtent(dragItem, nodesBox, nodeExtent) : nodeExtent
 
@@ -155,7 +164,7 @@ function moveDragItems<NodeType extends NodeBase>(
     const nextPosition = { x: x - dragItem.distance.x, y: y - dragItem.distance.y }
     const { position, positionAbsolute } = calculateNodePosition({
       nodeId: id,
-      nextPosition: snapToGrid ? snap(nextPosition) : nextPosition,
+      nextPosition: snap ? snap(nextPosition) : nextPosition,
       nodeLookup,
       nodeExtent: extentOf(dragItem),
       nodeOrigin,

@@ -143,6 +143,25 @@ const toEdge = <EdgeType extends EdgeBase>(
     ? { ...(edgeParams as EdgeType) }
     : ({ ...edgeParams, id: edgeIdGenerator(edgeParams) } as EdgeType)
 
+function dropNullHandles(edge: EdgeBase) {
+  if (edge.sourceHandle === null) {
+    delete edge.sourceHandle
+  }
+
+  if (edge.targetHandle === null) {
+    delete edge.targetHandle
+  }
+}
+
+/** True when a connection has its two nodes. If not, it gives the error to the app. */
+function hasTwoNodes({ source, target }: Connection | EdgeBase, onError?: OnError): boolean {
+  if (source && target) {
+    return true
+  }
+  onError?.('006', errorMessages['error006']())
+  return false
+}
+
 export type AddEdgeOptions = {
   /**
    * Custom function to generate edge IDs. If not provided, the default `getEdgeId` function is used.
@@ -172,9 +191,8 @@ export const addEdge = <EdgeType extends EdgeBase>(
   edges: EdgeType[],
   options: AddEdgeOptions = {},
 ): EdgeType[] => {
-  if (!edgeParams.source || !edgeParams.target) {
-    options.onError?.('006', errorMessages['error006']())
-
+  const { onError } = options
+  if (!hasTwoNodes(edgeParams, onError)) {
     return edges
   }
 
@@ -184,13 +202,7 @@ export const addEdge = <EdgeType extends EdgeBase>(
     return edges
   }
 
-  if (edge.sourceHandle === null) {
-    delete edge.sourceHandle
-  }
-
-  if (edge.targetHandle === null) {
-    delete edge.targetHandle
-  }
+  dropNullHandles(edge)
 
   return edges.concat(edge)
 }
@@ -235,30 +247,24 @@ export const reconnectEdge = <EdgeType extends EdgeBase>(
 ): EdgeType[] => {
   const { id: oldEdgeId, ...rest } = oldEdge
 
-  if (!newConnection.source || !newConnection.target) {
-    options.onError?.('006', errorMessages['error006']())
-
+  const { onError } = options
+  if (!hasTwoNodes(newConnection, onError)) {
     return edges
   }
 
   if (!edges.some(e => e.id === oldEdge.id)) {
-    options.onError?.('007', errorMessages['error007'](oldEdgeId))
+    onError?.('007', errorMessages['error007'](oldEdgeId))
 
     return edges
   }
 
   const { getEdgeId: edgeIdGenerator = getEdgeId, shouldReplaceId = true } = options
 
+  const id = shouldReplaceId ? edgeIdGenerator(newConnection) : oldEdgeId
+
   // Remove old edge and create the new edge with parameters of old edge.
   const { source, target, sourceHandle, targetHandle } = newConnection
-  const edge = {
-    ...rest,
-    id: shouldReplaceId ? edgeIdGenerator(newConnection) : oldEdgeId,
-    source,
-    target,
-    sourceHandle,
-    targetHandle,
-  } as EdgeType
+  const edge = { ...rest, id, source, target, sourceHandle, targetHandle } as EdgeType
 
   return edges.filter(e => e.id !== oldEdgeId).concat(edge)
 }

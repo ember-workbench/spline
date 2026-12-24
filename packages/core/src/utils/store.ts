@@ -7,6 +7,7 @@ import {
   type CoordinateExtent,
   type HandleBounds,
   type InternalNodeUpdate,
+  type NodeHandle,
   type NodeHandleBounds,
   type NodeOrigin,
   type PanZoomInstance,
@@ -94,6 +95,11 @@ export function updateAbsolutePositions<NodeType extends NodeBase>(
   }
 }
 
+const toHandleBounds = (
+  { id, x, y, width = 1, height = 1, position, type }: NodeHandle,
+  nodeId: string,
+): HandleBounds => ({ id, width, height, nodeId, x, y, position, type })
+
 export function parseHandles(
   userNode: NodeBase,
   internalNode?: InternalNodeBase,
@@ -106,12 +112,10 @@ export function parseHandles(
   const target: HandleBounds[] = []
 
   for (const handle of userNode.handles) {
-    const { id, x, y, width = 1, height = 1, position, type } = handle
-    const handleBounds = { id, width, height, nodeId: userNode.id, x, y, position, type }
-    if (type === 'source') {
-      source.push(handleBounds)
-    } else if (type === 'target') {
-      target.push(handleBounds)
+    if (handle.type === 'source') {
+      source.push(toHandleBounds(handle, userNode.id))
+    } else if (handle.type === 'target') {
+      target.push(toHandleBounds(handle, userNode.id))
     }
   }
 
@@ -253,7 +257,7 @@ export function adoptUserNodes<NodeType extends NodeBase>(
     updateNode: createNodeWriter(nodeLookup, updatedNodes),
   }
   let nodesInitialized = nodes.length > 0
-  let hasSelectedNodes = false
+  const hasSelectedNodes = nodes.some(node => node.selected)
 
   nodeLookup.clear()
   parentLookup.clear()
@@ -281,8 +285,6 @@ export function adoptUserNodes<NodeType extends NodeBase>(
     if (hasSubflows) {
       resolveSubflowsForNode(internalNode, subflowContext)
     }
-
-    hasSelectedNodes ||= userNode.selected ?? false
   }
 
   finishAdoption(tmpLookup, subflowContext, updatedNodes)

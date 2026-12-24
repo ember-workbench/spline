@@ -107,20 +107,13 @@ export class NodeStore<NodeType extends NodeBase = NodeBase> {
   #moved: Set<string> | null = null
 
   constructor(options: NodeStoreOptions<NodeType> = {}) {
-    const {
-      nodeOrigin,
-      nodeExtent,
-      zIndexMode,
-      defaults,
-      keepMeasured,
-      elevateNodesOnSelect: elevate,
-    } = options
-    this.#nodeOrigin = nodeOrigin ?? [0, 0]
-    this.#nodeExtent = nodeExtent ?? infiniteExtent
-    this.#zIndexMode = zIndexMode ?? 'basic'
-    this.#defaults = defaults ?? {}
-    this.#keepMeasured = keepMeasured ?? false
-    this.#selectedNodeZ = selectedZ(elevate ?? true, this.#zIndexMode)
+    const { nodeOrigin = [0, 0], nodeExtent = infiniteExtent, zIndexMode = 'basic' } = options
+    this.#nodeOrigin = nodeOrigin
+    this.#nodeExtent = nodeExtent
+    this.#zIndexMode = zIndexMode
+    this.#defaults = options.defaults ?? {}
+    this.#keepMeasured = options.keepMeasured ?? false
+    this.#selectedNodeZ = selectedZ(options.elevateNodesOnSelect ?? true, zIndexMode)
   }
 
   /** True when there are nodes, and each visible node has a measured width and height. */
@@ -148,13 +141,14 @@ export class NodeStore<NodeType extends NodeBase = NodeBase> {
       if (internal) kept++
       if (internal?.internals.userNode !== userNode) changed.push(userNode)
     }
-    const removed: string[] = []
-    if (kept < this.nodeLookup.size) {
-      for (const id of this.nodeLookup.keys()) if (!seen.has(id)) removed.push(id)
-    }
+    const removed = kept < this.nodeLookup.size ? this.#idsNotIn(seen) : []
     const updated = this.#apply(changed, removed)
     this.#sort(nodes)
     return updated
+  }
+
+  #idsNotIn(seen: ReadonlySet<string>): string[] {
+    return [...this.nodeLookup.keys()].filter(id => !seen.has(id))
   }
 
   /**

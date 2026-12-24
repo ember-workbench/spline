@@ -195,6 +195,18 @@ function getSizeChange(
   }
 }
 
+/** The new position of a node, or null when the resize does not move it. */
+function getPositionChange(next: PrevValues, last: PrevValues, nodeOrigin: NodeOrigin) {
+  // A position changes only with its size.
+  const isXChange = next.x !== last.x && next.width !== last.width
+  const isYChange = next.y !== last.y && next.height !== last.height
+  if (!isXChange && !isYChange && !nodeOrigin.includes(1)) {
+    return null
+  }
+
+  return { x: isXChange ? next.x : last.x, y: isYChange ? next.y : last.y }
+}
+
 /** The resize of one node: its state between the start and the end of a drag. */
 class ResizeDrag {
   readonly #params: Omit<XYResizerParams, 'domNode'>
@@ -331,29 +343,23 @@ class ResizeDrag {
 
   /** Writes the new position and size, and gives them as changes of the node and its children. */
   #applyChange(next: PrevValues, last: PrevValues, nodeOrigin: NodeOrigin) {
-    const change: XYResizerChange = {}
-    const childChanges: XYResizerChildChange[] = []
-    // A position changes only with its size.
-    const isXChange = next.x !== last.x && next.width !== last.width
-    const isYChange = next.y !== last.y && next.height !== last.height
-
-    if (isXChange || isYChange || nodeOrigin.includes(1)) {
-      change.x = isXChange ? next.x : last.x
-      change.y = isYChange ? next.y : last.y
-
-      this.#moveChildNodes(next, last, nodeOrigin)
-      childChanges.push(...this.#childNodes)
+    const position = getPositionChange(next, last, nodeOrigin)
+    const change: XYResizerChange = {
+      ...position,
+      ...getSizeChange(next, last, this.#options.resizeDirection),
     }
-
-    Object.assign(change, getSizeChange(next, last, this.#options.resizeDirection))
     Object.assign(this.#prevValues, change)
+
+    if (position) {
+      this.#moveChildNodes(next, last, nodeOrigin)
+    }
 
     // Fix expandParent when resizing from top/left
     if (this.#parentNode && this.#node?.expandParent) {
       this.#keepInParent(change, nodeOrigin)
     }
 
-    return { change, childChanges }
+    return { change, childChanges: position ? [...this.#childNodes] : [] }
   }
 
   /*

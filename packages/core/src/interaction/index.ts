@@ -27,14 +27,13 @@ function align(
   const anchors = [0, size / 2, size]
   let best: { line: number; start: number } | null = null
   let bestDistance = Infinity
-  for (const [otherStart, otherSize] of others) {
-    for (const line of [otherStart, otherStart + otherSize / 2, otherStart + otherSize]) {
-      for (const offset of anchors) {
-        const distance = Math.abs(start + offset - line)
-        if (distance > threshold || distance >= bestDistance) continue
-        best = { line, start: line - offset }
-        bestDistance = distance
-      }
+  const lines = others.flatMap(([from, length]) => [from, from + length / 2, from + length])
+  for (const line of lines) {
+    for (const offset of anchors) {
+      const distance = Math.abs(start + offset - line)
+      if (distance > threshold || distance >= bestDistance) continue
+      best = { line, start: line - offset }
+      bestDistance = distance
     }
   }
   return best

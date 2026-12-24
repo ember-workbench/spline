@@ -115,23 +115,19 @@ export function getEventHandlerParams<NodeType extends NodeBase>({
   nodeLookup,
   dragging = true,
 }: EventHandlerParams<NodeType>): [NodeType, NodeType[]] {
-  const nodesFromDragItems: NodeType[] = []
+  const getUserNode = (id: string) => nodeLookup.get(id)?.internals.userNode
+  const nodesFromDragItems = [...dragItems].flatMap(([id, { position }]) => {
+    const node = getUserNode(id)
+    return node ? [{ ...node, position, dragging }] : []
+  })
 
-  for (const [id, { position }] of dragItems) {
-    const node = nodeLookup.get(id)?.internals.userNode
-
-    if (node) {
-      nodesFromDragItems.push({ ...node, position, dragging })
-    }
-  }
-
-  const node = nodeId ? nodeLookup.get(nodeId)?.internals.userNode : undefined
+  const node = nodeId ? getUserNode(nodeId) : undefined
 
   if (!nodeId || !node) {
     return [nodesFromDragItems[0], nodesFromDragItems]
   }
 
-  const position = dragItems.get(nodeId)?.position || node.position
+  const position = dragItems.get(nodeId)?.position ?? node.position
   return [{ ...node, position, dragging }, nodesFromDragItems]
 }
 

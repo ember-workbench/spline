@@ -228,6 +228,20 @@ function getHorizontalAspect(
   }
 }
 
+/** The resizes of the other axis that a horizontal (`x`) and a vertical (`y`) resize cause. */
+function getAspects(
+  horizontal: AxisResize,
+  vertical: AxisResize,
+  direction: ControlDirection,
+  aspectRatio: number,
+): { x: AspectResize[]; y: AspectResize[] } {
+  const args = [horizontal, vertical, direction, aspectRatio] as const
+  return {
+    x: direction.isHorizontal ? [getVerticalAspect(...args)] : [],
+    y: direction.isVertical ? [getHorizontalAspect(...args)] : [],
+  }
+}
+
 /** The distances with the aspect ratio: one axis follows the other. */
 function keepRatio(
   dist: XYPosition,
@@ -345,17 +359,12 @@ export function getDimensionsAfterResize(
   let clampY = getAxisClamp(vertical, extent, childExtent, 1)
 
   // Check if the aspect ratio resizing of the other side is restricting the resize
-  if (keepAspectRatio && controlDirection.isHorizontal) {
-    const aspect = getVerticalAspect(horizontal, vertical, controlDirection, aspectRatio)
-    const clamps = getAspectClamps(aspect, extent, childExtent)
-    clampX = Math.max(clampX, ...clamps.map(clamp => clamp * aspectRatio))
-  }
-
-  // Do the same thing for vertical resizing
-  if (keepAspectRatio && controlDirection.isVertical) {
-    const aspect = getHorizontalAspect(horizontal, vertical, controlDirection, aspectRatio)
-    const clamps = getAspectClamps(aspect, extent, childExtent)
-    clampY = Math.max(clampY, ...clamps.map(clamp => clamp / aspectRatio))
+  if (keepAspectRatio) {
+    const sides = getAspects(horizontal, vertical, controlDirection, aspectRatio)
+    const clampsOf = (aspects: AspectResize[]) =>
+      aspects.flatMap(aspect => getAspectClamps(aspect, extent, childExtent))
+    clampX = Math.max(clampX, ...clampsOf(sides.x).map(clamp => clamp * aspectRatio))
+    clampY = Math.max(clampY, ...clampsOf(sides.y).map(clamp => clamp / aspectRatio))
   }
 
   const dist = {
