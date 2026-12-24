@@ -422,10 +422,11 @@ export class PaneController<NodeType extends NodeBase, EdgeType extends EdgeBase
       this.#onFrame()
     }
     if (gesture) {
-      if (!this.#moved) this.#click(gesture)
+      // A box shows from the press, so it also ends with no move.
+      if (gesture.kind === 'box') this.#endBox()
+      else if (!this.#moved) this.#click(gesture)
       else if (gesture.kind === 'node') this.#commitDrag(gesture)
       else if (gesture.kind === 'resize') this.#commitResize(gesture)
-      else if (gesture.kind === 'box') this.#endBox()
       else if (gesture.kind === 'connect') this.#endConnect(gesture)
     }
     this.#end()
