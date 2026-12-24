@@ -1,7 +1,13 @@
 // Ported from @xyflow/system (MIT, Copyright (c) 2019-2025 webkid GmbH), packages/system/src/changes/apply.ts @ 1.0.1.
 import type { Changeset } from '.'
 import type { EdgeBase, NodeBase } from '../types'
-import type { EdgeChange, ElementChangeType, NodeChange } from './types'
+import type {
+  DimensionChange,
+  EdgeChange,
+  ElementChangeType,
+  NodeChange,
+  PositionChange,
+} from './types'
 
 export function applyNodeChanges<NodeType extends NodeBase = NodeBase>(
   nodes: NodeType[],
@@ -70,6 +76,35 @@ function applyChanges<
   return newElements
 }
 
+function applyPositionChange(node: NodeBase, change: PositionChange) {
+  if (typeof change.position !== 'undefined') {
+    node.position = change.position
+  }
+
+  if (typeof change.dragging !== 'undefined') {
+    node.dragging = change.dragging
+  }
+}
+
+function applyDimensionChange(node: NodeBase, change: DimensionChange) {
+  if (typeof change.dimensions !== 'undefined') {
+    node.measured = {
+      ...change.dimensions,
+    }
+
+    if (change.setAttributes === true || change.setAttributes === 'width') {
+      node.width = change.dimensions.width
+    }
+    if (change.setAttributes === true || change.setAttributes === 'height') {
+      node.height = change.dimensions.height
+    }
+  }
+
+  if (typeof change.resizing === 'boolean') {
+    node.resizing = change.resizing
+  }
+}
+
 function applyNodeChange<NodeType extends NodeBase = NodeBase>(
   node: NodeType,
   change: NodeChange<NodeType>,
@@ -81,35 +116,12 @@ function applyNodeChange<NodeType extends NodeBase = NodeBase>(
     }
 
     case 'position': {
-      if (typeof change.position !== 'undefined') {
-        node.position = change.position
-      }
-
-      if (typeof change.dragging !== 'undefined') {
-        node.dragging = change.dragging
-      }
-
+      applyPositionChange(node, change)
       break
     }
 
     case 'dimensions': {
-      if (typeof change.dimensions !== 'undefined') {
-        node.measured = {
-          ...change.dimensions,
-        }
-
-        if (change.setAttributes === true || change.setAttributes === 'width') {
-          node.width = change.dimensions.width
-        }
-        if (change.setAttributes === true || change.setAttributes === 'height') {
-          node.height = change.dimensions.height
-        }
-      }
-
-      if (typeof change.resizing === 'boolean') {
-        node.resizing = change.resizing
-      }
-
+      applyDimensionChange(node, change)
       break
     }
 

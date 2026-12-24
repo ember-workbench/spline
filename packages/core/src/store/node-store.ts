@@ -16,6 +16,7 @@ import { dimensionChange } from '../changes/create'
 import type { DimensionChange } from '../changes/types'
 import type {
   CoordinateExtent,
+  Dimensions,
   InternalNodeBase,
   NodeBase,
   NodeLookup,
@@ -57,6 +58,15 @@ export type NodeMeasurement = {
   element: HTMLDivElement
   force?: boolean
 }
+
+const isSameSize = (a: Partial<Dimensions>, b: Dimensions) =>
+  a.width === b.width && a.height === b.height
+
+/** True when two versions of a node have the same absolute position and the same z. */
+const isSamePlace = ({ internals: a }: InternalNodeBase, { internals: b }: InternalNodeBase) =>
+  a.positionAbsolute.x === b.positionAbsolute.x &&
+  a.positionAbsolute.y === b.positionAbsolute.y &&
+  a.z === b.z
 
 export class NodeStore<NodeType extends NodeBase = NodeBase> {
   /** The internal node of each node id, in the order of the node list. */
@@ -167,7 +177,7 @@ export class NodeStore<NodeType extends NodeBase = NodeBase> {
     const updated = new Set<string>()
     const changes: DimensionChange[] = []
     const resized = new Set<string>()
-    for (const { id, element, force } of entries) {
+    for (const { id, element, force = false } of entries) {
       const node = this.nodeLookup.get(id)
       if (!node) continue
       if (node.hidden) {
@@ -176,111 +186,126 @@ export class NodeStore<NodeType extends NodeBase = NodeBase> {
         continue
       }
       const dimensions = getDimensions(element)
-      const resizedNow =
-        node.measured.width !== dimensions.width || node.measured.height !== dimensions.height
+      const resizedNow = !isSameSize(node.measured, dimensions)
       if (!dimensions.width || !dimensions.height) continue
       if (!resizedNow && node.internals.handleBounds && !force) continue
-      const bounds = element.getBoundingClientRect()
-      const measuredNode = { ...node, measured: dimensions }
-      this.#put(
-        {
-          ...measuredNode,
-          internals: {
-            ...node.internals,
-            positionAbsolute: node.parentId
-              ? node.internals.positionAbsolute
-              : getPositionAbsolute(measuredNode, this.#nodeOrigin, this.#nodeExtent),
-            handleBounds: {
-              source: getHandleBounds('source', element, bounds, zoom, id),
-              target: getHandleBounds('target', element, bounds, zoom, id),
-            },
-          },
-        },
-        updated,
-      )
-      if (resizedNow) {
-        changes.push(dimensionChange(id, dimensions))
-        resized.add(id)
-      }
+      this.#put(this.#withSize(node, element, dimensions, zoom), updated)
+      if (!resizedNow) continue
+      changes.push(dimensionChange(id, dimensions))
+      resized.add(id)
     }
     // A new size moves a child with an origin or a parent extent, and the children of a parent.
-    const placed = new Set<string>()
-    for (const id of resized) {
-      if (!placed.has(id) && !this.#hasDirtyAncestor(id, resized, placed))
-        this.#place(id, updated, placed)
-    }
+    this.#placeAll(resized, updated)
     return { changes, updated }
+  }
+
+  /** A node with the size and the handle bounds of its element. */
+  #withSize(
+    node: InternalNodeBase<NodeType>,
+    element: HTMLDivElement,
+    dimensions: Dimensions,
+    zoom: number,
+  ): InternalNodeBase<NodeType> {
+    const bounds = element.getBoundingClientRect()
+    const measuredNode = { ...node, measured: dimensions }
+    return {
+      ...measuredNode,
+      internals: {
+        ...node.internals,
+        positionAbsolute: node.parentId
+          ? node.internals.positionAbsolute
+          : getPositionAbsolute(measuredNode, this.#nodeOrigin, this.#nodeExtent),
+        handleBounds: {
+          source: getHandleBounds('source', element, bounds, zoom, node.id),
+          target: getHandleBounds('target', element, bounds, zoom, node.id),
+        },
+      },
+    }
   }
 
   #apply(changed: readonly NodeType[], removed: readonly string[]): Set<string> {
     const updated = new Set<string>()
     // The parents that got or lost a child. Their `isParent` flag can change.
     const relinked = new Set<string>()
-
-    for (const id of removed) {
-      const old = this.nodeLookup.get(id)
-      if (!old) continue
-      this.#count(old, -1)
-      this.nodeLookup.delete(id)
-      updated.add(id)
-      if (old.parentId) {
-        this.#unlink(old.parentId, id)
-        relinked.add(old.parentId)
-      }
-    }
-
+    for (const id of removed) this.#remove(id, updated, relinked)
     const dirty = new Set<string>()
     for (const userNode of changed) {
-      const old = this.nodeLookup.get(userNode.id)
-      const internal = this.#create(userNode, old)
-      if (old?.parentId && old.parentId !== internal.parentId) {
-        this.#unlink(old.parentId, internal.id)
-        relinked.add(old.parentId)
-      }
-      if (internal.parentId) {
-        this.#link(internal.parentId, internal)
-        relinked.add(internal.parentId)
-      }
-      this.#put(internal, updated)
-      dirty.add(internal.id)
+      this.#write(userNode, updated, relinked)
+      dirty.add(userNode.id)
     }
-
-    // Calculate each dirty node and its descendants again, each parent before its children.
-    // A dirty node under a dirty ancestor waits for that ancestor, in the order of the list.
-    const placed = new Set<string>()
-    for (const userNode of changed) {
-      if (!placed.has(userNode.id) && !this.#hasDirtyAncestor(userNode.id, dirty, placed))
-        this.#place(userNode.id, updated, placed)
-    }
-
-    for (const id of relinked) {
-      const parent = this.nodeLookup.get(id)
-      if (!parent) continue
-      const isParent = (this.parentLookup.get(id)?.size ?? 0) > 0
-      if (parent.internals.isParent !== isParent)
-        this.#put({ ...parent, internals: { ...parent.internals, isParent } }, updated)
-    }
+    this.#placeAll(dirty, updated)
+    for (const id of relinked) this.#updateIsParent(id, updated)
     return updated
+  }
+
+  #remove(id: string, updated: Set<string>, relinked: Set<string>): void {
+    const old = this.nodeLookup.get(id)
+    if (!old) return
+    this.#count(old, -1)
+    this.nodeLookup.delete(id)
+    updated.add(id)
+    if (!old.parentId) return
+    this.#unlink(old.parentId, id)
+    relinked.add(old.parentId)
+  }
+
+  /** Writes the internal node of a new or changed user node, and links it to its parent. */
+  #write(userNode: NodeType, updated: Set<string>, relinked: Set<string>): void {
+    const old = this.nodeLookup.get(userNode.id)
+    const internal = this.#create(userNode, old)
+    if (old?.parentId && old.parentId !== internal.parentId) {
+      this.#unlink(old.parentId, internal.id)
+      relinked.add(old.parentId)
+    }
+    if (internal.parentId) {
+      this.#link(internal.parentId, internal)
+      relinked.add(internal.parentId)
+    }
+    this.#put(internal, updated)
+  }
+
+  #updateIsParent(id: string, updated: Set<string>): void {
+    const parent = this.nodeLookup.get(id)
+    if (!parent) return
+    const isParent = this.#hasChildren(id)
+    if (parent.internals.isParent !== isParent)
+      this.#put({ ...parent, internals: { ...parent.internals, isParent } }, updated)
+  }
+
+  #hasChildren(id: string): boolean {
+    return (this.parentLookup.get(id)?.size ?? 0) > 0
+  }
+
+  /**
+   * Calculates each dirty node and its descendants again, each parent before its children. A dirty
+   * node under a dirty ancestor waits for that ancestor, in the order of the list.
+   */
+  #placeAll(dirty: Set<string>, updated: Set<string>): void {
+    const placed = new Set<string>()
+    for (const id of dirty) {
+      if (!placed.has(id) && !this.#hasDirtyAncestor(id, dirty, placed))
+        this.#place(id, updated, placed)
+    }
   }
 
   /** A new internal node, as upstream `adoptUserNodes` makes it. */
   #create(userNode: NodeType, old: InternalNodeBase<NodeType> | undefined) {
     // With keepMeasured, a node with no size and no handles keeps what the store measured.
-    const keep = this.#keepMeasured && old && !userNode.measured && !userNode.handles
-    const measured = keep
-      ? old.measured
+    const kept = this.#keepMeasured && !userNode.measured && !userNode.handles ? old : undefined
+    const measured = kept
+      ? kept.measured
       : { width: userNode.measured?.width, height: userNode.measured?.height }
-    const sized = keep ? { ...userNode, measured } : userNode
+    const sized = kept ? { ...userNode, measured } : userNode
     const internal: InternalNodeBase<NodeType> = {
       ...this.#defaults,
       ...userNode,
       measured,
       internals: {
         positionAbsolute: getPositionAbsolute(sized, this.#nodeOrigin, this.#nodeExtent),
-        handleBounds: keep ? old.internals.handleBounds : parseHandles(userNode, old),
+        handleBounds: kept ? kept.internals.handleBounds : parseHandles(userNode, old),
         z: calculateZ(userNode, this.#selectedNodeZ, this.#zIndexMode),
         userNode,
-        isParent: (this.parentLookup.get(userNode.id)?.size ?? 0) > 0,
+        isParent: this.#hasChildren(userNode.id),
       },
     }
     // A root parent keeps its number in the 'auto' mode.
@@ -318,27 +343,12 @@ export class NodeStore<NodeType extends NodeBase = NodeBase> {
 
   /** The absolute position and the z of a child, from its parent. */
   #placeChild(child: InternalNodeBase<NodeType>, parentId: string, updated: Set<string>) {
-    let parent = this.nodeLookup.get(parentId)
-    if (!parent) {
+    const found = this.nodeLookup.get(parentId)
+    if (!found) {
       console.warn(`Parent node ${parentId} not found.`)
       return
     }
-    if (
-      this.#zIndexMode === 'auto' &&
-      !parent.parentId &&
-      parent.internals.rootParentIndex === undefined
-    ) {
-      const index = ++this.#rootParents
-      parent = {
-        ...parent,
-        internals: {
-          ...parent.internals,
-          rootParentIndex: index,
-          z: parent.internals.z + index * ROOT_PARENT_Z_INCREMENT,
-        },
-      }
-      this.#put(parent, updated)
-    }
+    const parent = this.#withRootIndex(found, updated)
     const { x, y, z } = calculateChildXYZ(
       child,
       parent,
@@ -364,15 +374,25 @@ export class NodeStore<NodeType extends NodeBase = NodeBase> {
     }
   }
 
+  /** In the 'auto' mode, gives a root parent its number when it does not have one. */
+  #withRootIndex(
+    parent: InternalNodeBase<NodeType>,
+    updated: Set<string>,
+  ): InternalNodeBase<NodeType> {
+    const { internals } = parent
+    if (this.#zIndexMode !== 'auto' || parent.parentId || internals.rootParentIndex !== undefined)
+      return parent
+    const rootParentIndex = ++this.#rootParents
+    const z = internals.z + rootParentIndex * ROOT_PARENT_Z_INCREMENT
+    const numbered = { ...parent, internals: { ...internals, rootParentIndex, z } }
+    this.#put(numbered, updated)
+    return numbered
+  }
+
   /** Writes an internal node to both lookups. */
   #put(node: InternalNodeBase<NodeType>, updated: Set<string>) {
     const old = this.nodeLookup.get(node.id)
-    if (old && this.#moved) {
-      const [a, b] = [old.internals, node.internals]
-      const { x, y } = a.positionAbsolute
-      if (x !== b.positionAbsolute.x || y !== b.positionAbsolute.y || a.z !== b.z)
-        this.#moved.add(node.id)
-    }
+    if (old && !isSamePlace(old, node)) this.#moved?.add(node.id)
     if (old) this.#count(old, -1)
     this.#count(node, 1)
     this.nodeLookup.set(node.id, node)
