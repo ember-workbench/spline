@@ -163,6 +163,34 @@ test('sends an error part when the model fails', async () => {
   ])
 })
 
+test('does not report a page that goes away as an error of the model', async () => {
+  const errors = []
+  let stopped
+  const done = new Promise(resolve => (stopped = resolve))
+  const model = {
+    async *stream(_prompt, signal) {
+      try {
+        yield node('a', 'A') + '\n'
+        await new Promise((_, reject) =>
+          signal.addEventListener('abort', () => reject(new Error('aborted'))),
+        )
+      } finally {
+        stopped()
+      }
+    },
+  }
+  const handler = createFlowHandler({
+    model,
+    allowedOrigins: [ORIGIN],
+    onError: error => errors.push(error),
+  })
+  const response = await handler(post({ prompt: 'x' }))
+  await response.body.cancel()
+  await done
+  await new Promise(resolve => setTimeout(resolve))
+  assert.deepEqual(errors, [])
+})
+
 test('parseFlowLine keeps only the known fields, and checks the limits', () => {
   const state = { nodes: new Set(), edges: 0 }
   assert.deepEqual(parseFlowLine(node('a', 'A', 'ai'), state), {

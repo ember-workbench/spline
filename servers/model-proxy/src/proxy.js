@@ -231,6 +231,8 @@ export function createFlowHandler(options) {
           if (buffer.trim() !== '') line(buffer)
           send({ type: 'finish' })
         } catch (error) {
+          // The page went away: the stream is closed, and the model did not fail.
+          if (abort.signal.aborted) return
           onError(error)
           send({ type: 'error', errorText: 'The model did not answer.' })
         }
