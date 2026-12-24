@@ -34,8 +34,16 @@ const MARK = '[data-roving]'
 export class RovingFocus {
   @tracked active = 0
 
-  /** The `tabindex` of the mark `index`. */
-  tabIndex = (index: number): string => (index === this.active ? '0' : '-1')
+  readonly #count: () => number
+
+  /** `count` gives the number of marks of the chart now. */
+  constructor(count: () => number) {
+    this.#count = count
+  }
+
+  /** The `tabindex` of the mark `index`. The last mark is the tab stop when `active` is gone. */
+  tabIndex = (index: number): string =>
+    index === Math.min(this.active, this.#count() - 1) ? '0' : '-1'
 
   onKeydown = (event: KeyboardEvent): void => {
     const root = event.currentTarget

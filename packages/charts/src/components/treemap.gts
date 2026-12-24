@@ -33,7 +33,7 @@ const LABEL_MIN = { width: 48, height: 20 }
  * roving tab stop.
  */
 export default class Treemap extends Component<TreemapSignature> {
-  roving = new RovingFocus()
+  roving = new RovingFocus(() => this.cells.length)
 
   get width(): number {
     return this.args.width ?? 600

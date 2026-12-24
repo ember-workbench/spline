@@ -37,7 +37,7 @@ export interface SankeySignature {
  * one roving tab stop, with an accessible name that has its value.
  */
 export default class Sankey extends Component<SankeySignature> {
-  roving = new RovingFocus()
+  roving = new RovingFocus(() => this.layout.nodes.length + this.layout.links.length)
 
   get width(): number {
     return this.args.width ?? 600
