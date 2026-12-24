@@ -83,6 +83,55 @@ module('Ember | Flow cases', function (hooks) {
     await watch(ember(), () => app.connections).value.should.deep.equal([])
   })
 
+  const family = () =>
+    new App([
+      box('g', 100, 40, { type: 'group', width: 200, height: 200, selected: true }),
+      box('k', 20, 60, { parentId: 'g', selected: true }),
+      box('deep', 5, 50, { parentId: 'k', selected: true }),
+      box('other', 400, 40),
+    ])
+
+  test('a drag of a group and its selected child moves the child one time', async function () {
+    const app = family()
+    await render(
+      <template>
+        <div style="width: 800px; height: 400px">
+          <Flow @nodes={{app.nodes}} @onNodesChange={{app.onNodesChange}} />
+        </div>
+      </template>,
+    )
+    const flow = new FlowHarness(ember())
+    await flow.state.should.equal('ready')
+    await (await flow.nodeWithId('k')).dragBy(40, 20)
+    await watch(ember(), app.positions).value.should.deep.equal({
+      g: { x: 140, y: 60 },
+      k: { x: 20, y: 60 },
+      deep: { x: 5, y: 50 },
+      other: { x: 400, y: 40 },
+    })
+  })
+
+  test('Shift and an arrow key move a group and its selected child one time', async function () {
+    const app = family()
+    await render(
+      <template>
+        <div style="width: 800px; height: 400px">
+          <Flow @nodes={{app.nodes}} @onNodesChange={{app.onNodesChange}} />
+        </div>
+      </template>,
+    )
+    const flow = new FlowHarness(ember())
+    await flow.state.should.equal('ready')
+    await flow.focusNode('g')
+    await flow.press('ArrowRight', { shiftKey: true })
+    await watch(ember(), app.positions).value.should.deep.equal({
+      g: { x: 110, y: 40 },
+      k: { x: 20, y: 60 },
+      deep: { x: 5, y: 50 },
+      other: { x: 400, y: 40 },
+    })
+  })
+
   test('a drop on a handle of another flow does not connect', async function () {
     const first = new App([box('a', 0, 0), box('b', 0, 300)])
     const second = new App([box('a', 0, 0), box('b', 0, 100)])

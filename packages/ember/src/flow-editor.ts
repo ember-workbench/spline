@@ -17,6 +17,7 @@ import {
   type Rect,
   type XYPosition,
 } from '@spline-ts/core'
+import { outermost } from './ancestry.ts'
 import { format, type Message } from './message-format.ts'
 import type { FlowState } from './flow-state.ts'
 import { messages } from './messages.ts'
@@ -219,7 +220,18 @@ export class FlowEditor<NodeType extends NodeBase, EdgeType extends EdgeBase> {
     if (!this.#host.editable) return
     const focused = this.#state.focused
     const selected = this.#host.nodes.filter(node => node.selected && node.draggable !== false)
-    const nodes = selected.length > 0 ? selected : this.#host.nodes.filter(n => n.id === focused)
+    // A selected child of a selected group moves with the group.
+    const parents = new Map(this.#host.nodes.map(node => [node.id, node.parentId]))
+    const moving = new Set(
+      outermost(
+        selected.map(node => node.id),
+        id => parents.get(id),
+      ),
+    )
+    const nodes =
+      selected.length > 0
+        ? selected.filter(node => moving.has(node.id))
+        : this.#host.nodes.filter(n => n.id === focused)
     if (nodes.length === 0) return
     const [gx, gy] = this.#host.gridStep
     const dx = direction === 'left' ? -gx : direction === 'right' ? gx : 0

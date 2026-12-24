@@ -25,6 +25,7 @@ import {
   type Rect,
   type XYPosition,
 } from '@spline-ts/core'
+import { outermost } from './ancestry.ts'
 import type { FlowState } from './flow-state.ts'
 
 /** The options that the controller reads from the arguments of Flow, on each gesture. */
@@ -664,7 +665,11 @@ export class PaneController<NodeType extends NodeBase, EdgeType extends EdgeBase
     if (!node || !this.#host.nodesDraggable || node.draggable === false) return
     let ids: string[]
     if (node.selected) {
-      ids = [...lookup.values()].filter(n => n.selected && n.draggable !== false).map(n => n.id)
+      // A selected child of a selected group moves with the group.
+      ids = outermost(
+        [...lookup.values()].filter(n => n.selected && n.draggable !== false).map(n => n.id),
+        id => lookup.get(id)?.parentId,
+      )
     } else {
       ids = [gesture.id]
       if (this.#host.elementsSelectable) this.#select(gesture.id, null, gesture.additive)
