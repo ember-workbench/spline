@@ -123,6 +123,8 @@ export function ganttLayout(
       })
     }
   }
+  // The scale of no task has no time to show.
+  if (tasks.length === 0) return { bars, dependencies, ticks: [], height: 0 }
   const format = scale.tickFormat()
   const ticks = scale
     .ticks(Math.max(2, Math.floor(options.width / 90)))

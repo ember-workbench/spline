@@ -61,4 +61,13 @@ describe('ganttLayout', () => {
       ganttLayout([{ id: 'a', name: 'A', start: day(3), end: day(2) }], { width: 100 }),
     ).toThrow('gantt: the task a ends before it starts')
   })
+
+  it('gives no tick for no task, because there is no time to show', () => {
+    expect(ganttLayout([], { width: 100 })).toEqual({
+      bars: [],
+      dependencies: [],
+      ticks: [],
+      height: 0,
+    })
+  })
 })
