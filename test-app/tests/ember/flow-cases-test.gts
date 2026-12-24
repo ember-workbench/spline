@@ -2,14 +2,14 @@
 // child, the lock and the keyboard, the second use of the canvas layer, and two flows on a page.
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { render, settled } from '@ember/test-helpers'
+import { clearRender, render, settled } from '@ember/test-helpers'
 import { tracked } from '@glimmer/tracking'
 import { testId } from '@harnessed-ts/core'
 import { ember } from '@harnessed-ts/ember'
 import { Flow, type Edge, type FlowApi, type Node } from '@spline-ts/ember'
 import { updateNodes, type Connection } from '@spline-ts/core'
 import type { NodeChange } from '@spline-ts/core'
-import { FlowHarness, watch } from '@spline-ts/test-support'
+import { FlowHarness, MiniMapHarness, watch } from '@spline-ts/test-support'
 
 const box = (id: string, x: number, y: number, extra: Partial<Node> = {}): Node => ({
   id,
@@ -251,6 +251,37 @@ module('Ember | Flow cases', function (hooks) {
       await flow.lodEdges.should.equal(1)
       await app.api!.zoomTo(1)
       await flow.lodState.should.equal('off')
+    }
+  })
+
+  test('a drag on the minimap leaves no listener on the page when the flow goes away', async function () {
+    const app = new App([box('a', 0, 0), box('b', 200, 0)])
+    await render(
+      <template>
+        <div style="width: 800px; height: 400px">
+          <Flow @nodes={{app.nodes}} as |flow|><flow.MiniMap @pannable={{true}} /></Flow>
+        </div>
+      </template>,
+    )
+    await new FlowHarness(ember()).state.should.equal('ready')
+    const live = new Set<unknown>()
+    const { addEventListener: add, removeEventListener: remove } = window
+    window.addEventListener = ((type: string, listener: never, options: never) => {
+      if (type.startsWith('pointer')) live.add(listener)
+      add.call(window, type, listener, options)
+    }) as typeof add
+    window.removeEventListener = ((type: string, listener: never, options: never) => {
+      live.delete(listener)
+      remove.call(window, type, listener, options)
+    }) as typeof remove
+    try {
+      await new MiniMapHarness(ember()).dragBy(10, 0, { release: false })
+      await watch(ember(), () => live.size).value.should.equal(2)
+      await clearRender()
+      await watch(ember(), () => live.size).value.should.equal(0)
+    } finally {
+      window.addEventListener = add
+      window.removeEventListener = remove
     }
   })
 

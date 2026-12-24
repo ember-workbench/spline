@@ -171,9 +171,12 @@ export default class MiniMap<NodeType extends NodeBase = NodeBase> extends Compo
 
   /** The drag and the wheel, on the minimap element. */
   interact = modifier((svg: SVGSVGElement) => {
+    /** Ends the drag in progress: the listeners of a drag are on the window. */
+    let endDrag: (() => void) | null = null
     const onPointerDown = (down: PointerEvent) => {
       if (!this.args.pannable || down.button !== 0) return
       down.preventDefault()
+      endDrag?.()
       let last = { x: down.clientX, y: down.clientY }
       const onMove = (event: PointerEvent) => {
         if (event.pointerId !== down.pointerId) return
@@ -181,7 +184,10 @@ export default class MiniMap<NodeType extends NodeBase = NodeBase> extends Compo
         last = { x: event.clientX, y: event.clientY }
       }
       const onEnd = (event: PointerEvent) => {
-        if (event.pointerId !== down.pointerId) return
+        if (event.pointerId === down.pointerId) endDrag?.()
+      }
+      endDrag = () => {
+        endDrag = null
         window.removeEventListener('pointermove', onMove)
         window.removeEventListener('pointerup', onEnd)
         window.removeEventListener('pointercancel', onEnd)
@@ -201,6 +207,7 @@ export default class MiniMap<NodeType extends NodeBase = NodeBase> extends Compo
     svg.addEventListener('pointerdown', onPointerDown)
     svg.addEventListener('wheel', onWheel, { passive: false })
     return () => {
+      endDrag?.()
       svg.removeEventListener('pointerdown', onPointerDown)
       svg.removeEventListener('wheel', onWheel)
     }
