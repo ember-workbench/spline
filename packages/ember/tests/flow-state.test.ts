@@ -393,3 +393,134 @@ describe('FlowState: the state of the parts (WI-17)', () => {
     expect(pane.runs).toBe(2)
   })
 })
+
+describe('the level of detail', () => {
+  const at = (id: string, extra: Partial<NodeBase> = {}) => ({ ...placed(id), ...extra })
+  const ready = () => {
+    const state = withPane()
+    state.setNodes([at('a'), at('b', { selected: true }), at('c', { dragging: true }), at('d')])
+    state.setEdges([edge('a-b', 'a', 'b')])
+    return state
+  }
+
+  it('starts below the threshold, with the minimum of nodes', () => {
+    const state = ready()
+    const active = counted(() => state.lodActive)
+    expect(active.read()).toBe(false)
+    state.setLod({ threshold: 0.5, minNodes: 4 })
+    expect(active.read()).toBe(false)
+    state.setViewport({ x: 0, y: 0, zoom: 0.5 })
+    expect(active.read()).toBe(false)
+    expect(active.runs).toBe(1)
+    state.setViewport({ x: 0, y: 0, zoom: 0.4 })
+    expect(active.read()).toBe(true)
+    state.setLod({ threshold: 0.5, minNodes: 5 })
+    expect(active.read()).toBe(false)
+    state.setLod({ threshold: 0.4, minNodes: 1 })
+    expect(active.read()).toBe(false)
+    state.setLod({ threshold: 0.41, minNodes: 1 })
+    expect(active.read()).toBe(true)
+    state.setLod(null)
+    expect(active.read()).toBe(false)
+  })
+
+  it('keeps only the nodes that the user works with, and no edge', () => {
+    const state = ready()
+    const all = ['a', 'b', 'c', 'd']
+    expect([state.nodeIds(), state.edgeIds()]).toEqual([all, ['a-b']])
+    state.setLod({ threshold: 2, minNodes: 1 })
+    expect([state.nodeIds(), state.edgeIds()]).toEqual([['b', 'c'], []])
+    state.setFocused('a')
+    expect(state.nodeIds()).toEqual(['a', 'b', 'c'])
+    state.setFocused(null)
+    state.setActive('d')
+    expect(state.nodeIds()).toEqual(['b', 'c', 'd'])
+    state.setLod({ threshold: 2, minNodes: 1 })
+    state.setLod(null)
+    expect(state.nodeIds()).toEqual(all)
+  })
+
+  it('counts a version for each change of the nodes, the edges and the positions of a drag', () => {
+    const state = ready()
+    const version = counted(() => state.version)
+    const changes = (change: () => void) => {
+      const before = version.read()
+      change()
+      return version.read() - before
+    }
+    expect(changes(() => state.setNodes([at('a')]))).toBe(1)
+    expect(changes(() => state.setEdges([]))).toBe(1)
+    expect(changes(() => state.setViewport({ x: 1, y: 0, zoom: 1 }))).toBe(0)
+    expect(changes(() => state.setLivePositions(new Map([['a', { x: 1, y: 1 }]])))).toBe(0)
+    state.setLod({ threshold: 2, minNodes: 1 })
+    expect(changes(() => state.setLivePositions(new Map([['a', { x: 2, y: 1 }]])))).toBe(1)
+    expect(changes(() => state.measure([{ id: 'a', element: element(90, 30) }]))).toBe(1)
+    expect(changes(() => state.measure([{ id: 'a', element: element(90, 30) }]))).toBe(0)
+  })
+})
+
+describe('a collapsed group', () => {
+  const grouped = (collapsed: boolean) => [
+    { ...placed('g'), type: 'group', data: { collapsed } },
+    { ...placed('x'), parentId: 'g' },
+    { ...placed('y'), parentId: 'g' },
+    placed('out'),
+  ]
+  const EDGES = [edge('in', 'x', 'y'), edge('from', 'x', 'out'), edge('to', 'out', 'y')]
+
+  it('hides its nodes, and takes the ends of their edges', () => {
+    const state = withPane()
+    state.setNodes(grouped(true))
+    const outer = edge('g-out', 'g', 'out')
+    state.setEdges([...EDGES, outer])
+    expect(state.nodeIds()).toEqual(['g', 'out'])
+    expect(state.edgeIds()).toEqual(['from', 'to', 'g-out'])
+    const shown = state.visibleEdges()
+    expect(shown.map(({ id, source, target }) => [id, source, target])).toEqual([
+      ['from', 'g', 'out'],
+      ['to', 'out', 'g'],
+      ['g-out', 'g', 'out'],
+    ])
+    expect(shown[2]).toBe(outer)
+    state.setNodes(grouped(false))
+    expect(state.nodeIds()).toEqual(['g', 'x', 'y', 'out'])
+    expect(state.edgeIds()).toEqual(['in', 'from', 'to', 'g-out'])
+    expect(state.visibleEdges()[0]).toBe(EDGES[0])
+  })
+})
+
+describe('the helper lines', () => {
+  it('run a reader again only when a line changes', () => {
+    const state = withPane()
+    const lines = counted(() => state.helperLines)
+    const set = (value: Parameters<FlowState['setHelperLines']>[0]) => {
+      state.setHelperLines(value)
+      return [lines.read(), lines.runs]
+    }
+    expect(set(null)).toEqual([null, 1])
+    expect(set({ vertical: 1, horizontal: 2 })).toEqual([{ vertical: 1, horizontal: 2 }, 2])
+    expect(set({ vertical: 1, horizontal: 2 })).toEqual([{ vertical: 1, horizontal: 2 }, 2])
+    expect(set({ vertical: 1, horizontal: 3 })).toEqual([{ vertical: 1, horizontal: 3 }, 3])
+    expect(set({ vertical: 2, horizontal: 3 })).toEqual([{ vertical: 2, horizontal: 3 }, 4])
+    expect(set(null)).toEqual([null, 5])
+  })
+})
+
+describe('nodesInitialized', () => {
+  it('is true when the pane and each node in the view have a size', () => {
+    const state = new FlowState()
+    const initialized = counted(() => state.nodesInitialized)
+    expect(initialized.read()).toBe(false)
+    state.setNodes([placed('a')])
+    expect(initialized.read()).toBe(false)
+    state.setPaneSize(1_000, 1_000)
+    expect(initialized.read()).toBe(true)
+    state.setNodes([placed('a'), node('b')])
+    expect(initialized.read()).toBe(false)
+    state.setNodes([node('b'), placed('a')])
+    expect(initialized.read()).toBe(false)
+    state.setNodes([])
+    expect(initialized.read()).toBe(false)
+    expect(initialized.runs).toBe(3)
+  })
+})
