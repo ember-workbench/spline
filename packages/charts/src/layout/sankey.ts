@@ -54,6 +54,9 @@ export interface SankeyLinkLayout {
 type NodeExtra = { id: string; name: string; color: string }
 type LinkExtra = { id: string }
 
+/** d3-sankey gives NaN (no scale) for a node or a link when nothing flows. */
+const finite = (value: number | undefined) => (Number.isFinite(value) ? value! : 0)
+
 /** The layout of a sankey, with d3-sankey: columns of nodes, and links between them. */
 export function sankeyLayout(
   nodes: readonly SankeyNodeInput[],
@@ -68,6 +71,8 @@ export function sankeyLayout(
       }
     }
   }
+  // d3-sankey throws for no node.
+  if (nodes.length === 0) return { nodes: [], links: [] }
   const generator = sankey<NodeExtra, LinkExtra>()
     .nodeId(node => node.id)
     .nodeWidth(options.nodeWidth ?? 15)
@@ -99,10 +104,10 @@ export function sankeyLayout(
       id: node.id,
       name: node.name,
       color: node.color,
-      x0: node.x0 ?? 0,
-      y0: node.y0 ?? 0,
-      x1: node.x1 ?? 0,
-      y1: node.y1 ?? 0,
+      x0: finite(node.x0),
+      y0: finite(node.y0),
+      x1: finite(node.x1),
+      y1: finite(node.y1),
       value: node.value ?? 0,
     })),
     links: graph.links.map(link => ({
@@ -110,8 +115,8 @@ export function sankeyLayout(
       source: idOf(link.source),
       target: idOf(link.target),
       value: link.value,
-      width: link.width ?? 0,
-      path: path(link) ?? '',
+      width: finite(link.width),
+      path: Number.isFinite(link.width) ? (path(link) ?? '') : '',
       color: colorOf.get(idOf(link.source)) ?? chartColor(0),
     })),
   }

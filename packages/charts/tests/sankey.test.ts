@@ -91,4 +91,23 @@ describe('sankeyLayout', () => {
       }),
     ).toThrow('sankey: the link a -> nope has no node nope')
   })
+
+  it('gives an empty layout for no node', () => {
+    expect(sankeyLayout([], [], { width: 100, height: 100 })).toEqual({ nodes: [], links: [] })
+  })
+
+  it('gives finite numbers and an empty path when nothing flows', () => {
+    const { nodes, links } = sankeyLayout(
+      [{ id: 'a' }, { id: 'b' }],
+      [{ source: 'a', target: 'b', value: 0 }],
+      { width: 100, height: 100 },
+    )
+    for (const node of nodes)
+      for (const value of [node.x0, node.y0, node.x1, node.y1, node.value])
+        expect(value).toSatisfy(Number.isFinite)
+    expect(links.map(link => [link.width, link.path])).toEqual([[0, '']])
+    const alone = sankeyLayout([{ id: 'a' }], [], { width: 100, height: 100 }).nodes[0]!
+    for (const value of [alone.x0, alone.y0, alone.x1, alone.y1])
+      expect(value).toSatisfy(Number.isFinite)
+  })
 })
