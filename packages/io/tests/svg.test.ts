@@ -109,6 +109,20 @@ describe('exportSvg', () => {
     }
   })
 
+  it('refuses an animation of a link from nodeSvg', () => {
+    for (const name of ['href', 'xlink:href', ' HREF ', 'hr&#101;f', '&#x68;ref', '&#104ref'])
+      for (const tag of ['animate', 'set'])
+        expect(() =>
+          exportSvg(nodes, [], {
+            nodeSvg: () =>
+              `<a href="#a"><${tag} attributeName="${name}" to="java&#115;cript:alert(1)"/></a>`,
+          }),
+        ).toThrow(/unsafe/)
+    // Another animation, and an escaped text, are safe.
+    const safe = '<rect><animate attributeName="x" to="5"/></rect><text>&#60;b&#62;</text>'
+    expect(exportSvg(nodes, [], { nodeSvg: () => safe })).toContain(safe)
+  })
+
   it('writes no script, no event attribute and no foreignObject for hostile labels', () => {
     const hostile = [
       '<script>alert(1)</script>',

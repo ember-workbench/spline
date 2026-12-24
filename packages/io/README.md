@@ -83,7 +83,8 @@ const graph = exportElkJson(nodes, edges, { layoutOptions: { 'elk.direction': 'R
   `@spline-ts/core` (`edgePath: 'straight'` or `'smoothstep'` for the other helpers). The SVG
   has no `<script>`, no `on*` attribute and no `<foreignObject>`. All text that `exportSvg`
   writes is escaped. `exportSvg` refuses a `nodeSvg` result with a script, a
-  `<foreignObject>`, an `on*` attribute, a `javascript:` URL or an `href` to another document.
+  `<foreignObject>`, an `on*` attribute, a `javascript:` URL, an `href` to another document or an
+  animation of an `href`.
 - `exportPng(svg, { scale?, background? })` draws the SVG on a canvas through an `Image`, and
   returns a `Promise<Blob>` of a PNG. It needs a browser. `svgSize(svg)` gives the size that it
   uses.

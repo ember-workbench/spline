@@ -20,7 +20,8 @@ export interface SvgExportOptions<NodeType extends NodeBase = NodeBase> {
    * The SVG of a node, inside a `<g>` at the top-left corner of the node. Return `undefined`
    * to draw the default (a rounded rect and the label). The function must return pure SVG, and
    * must escape the text that it puts in. `exportSvg` refuses a fragment with a `<script>`, a
-   * `<foreignObject>`, an `on*` attribute, a `javascript:` URL or an `href` to another document.
+   * `<foreignObject>`, an `on*` attribute, a `javascript:` URL, an `href` to another document or an
+   * animation of an `href`.
    */
   nodeSvg?: (node: NodeType) => string | undefined
   /** The space around the flow, in pixels. The default is 20. */
@@ -100,11 +101,23 @@ const UNSAFE_SVG = [
   /<!(?!--)/,
 ]
 
+/** An animation of a link: it can give the link any URL. */
+const ANIMATED_LINK = /\battributeName\s*=\s*["']?\s*(?:[\w.-]+:)?href\b/i
+
+/** The text with its numeric character references (`&#104;`, `&#x68;`) as characters. */
+function decodeReferences(text: string): string {
+  return text.replace(/&#(?:x([\da-f]+)|(\d+));?/gi, (_, hex?: string, decimal?: string) => {
+    const code = hex === undefined ? Number(decimal) : parseInt(hex, 16)
+    return code <= 0x10ffff ? String.fromCodePoint(code) : ''
+  })
+}
+
 function assertSafe(fragment: string, id: string): string {
-  for (const pattern of UNSAFE_SVG) {
-    if (pattern.test(fragment)) {
-      throw new Error(`exportSvg: nodeSvg returned unsafe SVG for the node "${id}" (${pattern}).`)
-    }
+  const unsafe =
+    UNSAFE_SVG.find(pattern => pattern.test(fragment)) ??
+    (ANIMATED_LINK.test(decodeReferences(fragment)) ? ANIMATED_LINK : undefined)
+  if (unsafe) {
+    throw new Error(`exportSvg: nodeSvg returned unsafe SVG for the node "${id}" (${unsafe}).`)
   }
   return fragment
 }
