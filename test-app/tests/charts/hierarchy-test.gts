@@ -1,7 +1,8 @@
 // FR-11 of the plan (WI-15): the treemap and the sunburst of hierarchical data.
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { render } from '@ember/test-helpers'
+import { render, settled } from '@ember/test-helpers'
+import { tracked } from '@glimmer/tracking'
 import { ember } from '@harnessed-ts/ember'
 import { Sunburst, Treemap } from '@spline-ts/charts'
 import { SunburstHarness, TreemapHarness } from '@spline-ts/test-support'
@@ -79,6 +80,39 @@ module('Charts | Treemap and Sunburst', function (hooks) {
     await sunburst.tabStops.should.equal(1)
     await sunburst.press('End')
     await sunburst.activeName.should.equal('Fruit / Pears: 20')
+    await auditLightAndDark()
+  })
+
+  test('Treemap: fewer cells keep one tab stop, and a leaf at the root has its name', async function () {
+    class State {
+      @tracked data: {
+        name: string
+        value?: number
+        children?: { name: string; value: number }[]
+      } = {
+        name: 'All',
+        children: [
+          { name: 'Bread', value: 30 },
+          { name: 'Milk', value: 10 },
+        ],
+      }
+    }
+    const state = new State()
+    await render(
+      <template>
+        <Surface>
+          <h2>Sales</h2>
+          <Treemap @data={{state.data}} @label="Sales by group" />
+        </Surface>
+      </template>,
+    )
+    const treemap = new TreemapHarness(ember())
+    await treemap.press('End')
+    await treemap.activeName.should.equal('Milk: 10')
+    state.data = { name: 'Everything', value: 5 }
+    await settled()
+    await treemap.tabStops.should.equal(1)
+    await treemap.activeName.should.equal('Everything: 5')
     await auditLightAndDark()
   })
 })
