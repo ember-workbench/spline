@@ -201,13 +201,19 @@ export default class PlotChart extends Component<PlotChartSignature> {
     return `translate(${MARGIN.left},${MARGIN.top})`
   }
 
+  /** The hover, or null when new data no longer has its point (until the next draw clears it). */
+  get hovered(): Hover | null {
+    return this.hover && this.hover.index < this.count ? this.hover : null
+  }
+
   get highlight(): { cx: number; cy: number } | null {
-    if (!this.hover) return null
-    return { cx: MARGIN.left + this.hover.left, cy: MARGIN.top + this.hover.top }
+    const hover = this.hovered
+    if (!hover) return null
+    return { cx: MARGIN.left + hover.left, cy: MARGIN.top + hover.top }
   }
 
   get tooltip(): { style: SafeString; text: string } | null {
-    const hover = this.hover
+    const hover = this.hovered
     if (!hover) return null
     const x = this.args.x[hover.index]!
     const y = this.args.y[hover.index]!
@@ -219,8 +225,12 @@ export default class PlotChart extends Component<PlotChartSignature> {
 
   /** Loads the WebGL layer, draws the points, and handles the pointer on the plot. */
   plot = modifier((element: HTMLElement) => {
-    // The modifier runs again (and draws the new data) when one of these arguments changes.
+    // The modifier runs again (and draws the new data) when one of these values changes. The
+    // draw comes after the dynamic import, where Glimmer no longer tracks: it reads the domains
+    // and the color again, so read them here too.
     const { x, y, mode } = this.args
+    void this.domains
+    void this.args.color
     const pointSize = this.args.pointSize ?? 3
     const lineWidth = this.args.lineWidth ?? 1.5
     const canvas = element.querySelector('canvas')
