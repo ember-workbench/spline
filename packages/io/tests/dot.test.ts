@@ -129,4 +129,67 @@ describe('importDot', () => {
     expect(() => importDot('digraph { a -> b }', { maxBytes: 5 })).toThrow(ImportLimitError)
     expect(() => importDot('digraph { a -> b -> c }', { maxNodes: 2 })).toThrow(ImportLimitError)
   })
+
+  it('scopes the attributes of the graph and of its subgraphs', () => {
+    const { nodes, edges, direction } = importDot(`digraph {
+      // A comment of the graph.
+      label="the graph"; edge [shape=box]; graph [rankdir=LR, label=x]; rankdir=nowhere
+      a
+      subgraph { rankdir=TB; node [shape=box]; label="plain"; b }
+      subgraph cluster_x { graph [label="X", rankdir=TB]; node [shape=diamond]; c; a [label=A] }
+      subgraph other { d }
+      e:q:s -> { f:p; g } -> h [label=""]
+    }`)
+    expect(direction).toBe('LR')
+    expect(nodes.map(node => [node.id, node.type, node.data.label, node.parentId])).toEqual([
+      ['a', 'ellipse', 'A', undefined],
+      ['b', 'rect', 'b', undefined],
+      ['cluster_x', 'group', 'X', undefined],
+      ['c', 'diamond', 'c', 'cluster_x'],
+      ['d', 'ellipse', 'd', undefined],
+      ['e', 'ellipse', 'e', undefined],
+      ['f', 'ellipse', 'f', undefined],
+      ['g', 'ellipse', 'g', undefined],
+      ['h', 'ellipse', 'h', undefined],
+    ])
+    expect(edges).toStrictEqual([
+      { id: 'e-f', source: 'e', target: 'f', sourceHandle: 'q', targetHandle: 'p' },
+      { id: 'e-g', source: 'e', target: 'g', sourceHandle: 'q' },
+      { id: 'f-h', source: 'f', target: 'h', sourceHandle: 'p' },
+      { id: 'g-h', source: 'g', target: 'h' },
+    ])
+  })
+
+  it('reads a compass point as the handle', () => {
+    const { edges } = importDot('digraph { a:ne -> b:sw }')
+    expect(edges[0]).toMatchObject({ sourceHandle: 'ne', targetHandle: 'sw' })
+  })
+
+  it('uses the default size of Graphviz for pos, and skips a value that is not a number', () => {
+    const { nodes } = importDot(`digraph {
+      a [pos="100,50!"]
+      b [pos="100,50", width=1, height=2, label="\\N"]
+      c [pos="100,x", width=wide, height=" "]
+      d [pos="x,1", width=Infinity]
+      e [pos="7"]
+    }`)
+    expect(nodes).toStrictEqual([
+      { id: 'a', type: 'ellipse', position: { x: 73, y: -68 }, data: { label: 'a' } },
+      {
+        id: 'b',
+        type: 'ellipse',
+        position: { x: 64, y: -122 },
+        data: { label: 'b' },
+        width: 72,
+        height: 144,
+      },
+      ...['c', 'd', 'e'].map(id => ({
+        id,
+        type: 'ellipse',
+        position: { x: 0, y: 0 },
+        data: { label: id },
+        unplaced: true,
+      })),
+    ])
+  })
 })

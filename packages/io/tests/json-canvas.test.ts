@@ -78,6 +78,38 @@ describe('importJsonCanvas', () => {
     ])
   })
 
+  it('keeps the optional fields that the file has, and no other field', () => {
+    const at = { x: 1, y: 2, width: 3, height: 4 }
+    const node = { position: { x: 1, y: 2 }, width: 3, height: 4 }
+    const { nodes, edges } = importJsonCanvas({
+      nodes: [
+        { id: 'f', type: 'file', ...at, file: 'a.md', subpath: '#s', color: '2' },
+        { id: 'g', type: 'group', ...at, background: 'b.png', backgroundStyle: 'ratio' },
+        { id: 't', type: 'text', ...at, text: 'T', url: 'not a field of a text' },
+      ],
+      edges: [{ id: 'e', fromNode: 'f', toNode: 'g' }],
+    })
+    expect(nodes).toStrictEqual([
+      {
+        id: 'f',
+        type: 'file',
+        ...node,
+        data: { label: 'a.md', file: 'a.md', subpath: '#s', color: '2' },
+      },
+      {
+        id: 'g',
+        type: 'group',
+        ...node,
+        data: { label: '', background: 'b.png', backgroundStyle: 'ratio' },
+      },
+      { id: 't', type: 'text', ...node, data: { label: 'T', text: 'T' } },
+    ])
+    expect(edges).toStrictEqual([{ id: 'e', source: 'f', target: 'g' }])
+    expect(() =>
+      importJsonCanvas({ edges: [{ id: 'e', fromNode: 'f', toNode: 'g', toSide: 'up' as never }] }),
+    ).toThrow(/edges\[0\]\.toSide/)
+  })
+
   it('reads an empty canvas', () => {
     expect(importJsonCanvas('{}')).toMatchObject({ nodes: [], edges: [] })
   })
@@ -132,6 +164,82 @@ describe('exportJsonCanvas', () => {
     expect(out.nodes).toEqual([
       { id: 'g', type: 'group', x: 100, y: 50, width: 300, height: 200 },
       { id: 'a', type: 'text', x: 110, y: 70, width: 100, height: 40, text: 'A' },
+    ])
+  })
+
+  it('writes the fields of each node type and of an edge', () => {
+    const at = { position: { x: 0.4, y: 1.6 }, width: 10.5, height: 20 }
+    const data = {
+      label: 'L',
+      text: 'T',
+      file: 'F',
+      url: 'U',
+      subpath: '#s',
+      background: 'b',
+      backgroundStyle: 'cover',
+      color: '1',
+    }
+    const box = { x: 0, y: 2, width: 11, height: 20, color: '1' }
+    const types = ['text', 'file', 'link', 'group', 'other']
+    const { nodes, edges } = exportJsonCanvas(
+      types.map(type => ({ id: type, type, ...at, data })),
+      [
+        {
+          id: 'e',
+          source: 'text',
+          target: 'file',
+          sourceHandle: 'top',
+          targetHandle: 'out',
+          data: { label: 'l', color: 2, fromEnd: 'arrow' },
+        },
+        { id: 'f', source: 'text', target: 'file', sourceHandle: 'out', targetHandle: 'left' },
+      ],
+    )
+    expect(nodes).toStrictEqual([
+      { id: 'text', type: 'text', ...box, text: 'T' },
+      { id: 'file', type: 'file', ...box, file: 'F', subpath: '#s' },
+      { id: 'link', type: 'link', ...box, url: 'U' },
+      { id: 'group', type: 'group', ...box, label: 'L', background: 'b', backgroundStyle: 'cover' },
+      { id: 'other', type: 'text', ...box, text: 'T' },
+    ])
+    expect(edges).toStrictEqual([
+      {
+        id: 'e',
+        fromNode: 'text',
+        fromSide: 'top',
+        toNode: 'file',
+        label: 'l',
+        fromEnd: 'arrow',
+      },
+      { id: 'f', fromNode: 'text', toNode: 'file', toSide: 'left' },
+    ])
+  })
+
+  it('uses the label for a node with no field of its type, and leaves an empty label out', () => {
+    const node = (type: string, label?: string) => ({
+      id: type,
+      type,
+      position: { x: 0, y: 0 },
+      width: 1,
+      height: 1,
+      data: label === undefined ? {} : { label },
+    })
+    const size = { x: 0, y: 0, width: 1, height: 1 }
+    const types = ['text', 'file', 'link', 'group']
+    expect(
+      exportJsonCanvas(
+        types.map(type => node(type, 'L')),
+        [],
+      ).nodes,
+    ).toStrictEqual([
+      { id: 'text', type: 'text', ...size, text: 'L' },
+      { id: 'file', type: 'file', ...size, file: 'L' },
+      { id: 'link', type: 'link', ...size, url: 'L' },
+      { id: 'group', type: 'group', ...size, label: 'L' },
+    ])
+    expect(exportJsonCanvas([node('text'), node('group')], []).nodes).toStrictEqual([
+      { id: 'text', type: 'text', ...size, text: '' },
+      { id: 'group', type: 'group', ...size },
     ])
   })
 
