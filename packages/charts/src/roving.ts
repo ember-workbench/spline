@@ -47,7 +47,7 @@ export class RovingFocus {
 
   onKeydown = (event: KeyboardEvent): void => {
     const root = event.currentTarget
-    if (!(root instanceof Element)) return
+    if (!(root instanceof Element) || event.altKey || event.ctrlKey || event.metaKey) return
     const marks = Array.from(root.querySelectorAll<SVGElement | HTMLElement>(MARK))
     const at = marks.indexOf(event.target as SVGElement | HTMLElement)
     const next = nextIndex(at >= 0 ? at : this.active, event.key, marks.length)
