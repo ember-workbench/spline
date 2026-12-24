@@ -10,6 +10,14 @@ export interface LodLayerSignature {
 
 type State = 'loading' | 'on'
 
+interface Layer {
+  renderer: Promise<Renderer | null>
+  /** The version of the data of the last pack: a pan draws again with no new pack. */
+  packed: number | null
+  /** The edges of the last pack. */
+  edges: number
+}
+
 /** Reads a color token of the flow, for the renderer. */
 function token(element: Element, name: string, fallback: string): string {
   const value = getComputedStyle(element).getPropertyValue(name).trim()
@@ -26,25 +34,27 @@ function token(element: Element, name: string, fallback: string): string {
  * change (`version`) or the viewport changes, in the frame that moves the DOM viewport.
  */
 export default class LodLayer extends Component<LodLayerSignature> {
+  /** The renderer of each canvas. A canvas comes each time that the layer shows. */
+  readonly #layers = new WeakMap<HTMLCanvasElement, Layer>()
+
   draw = modifier(
     (
       canvas: HTMLCanvasElement,
       [flow, viewport, version]: [FlowState<NodeBase, EdgeBase>, Viewport, number],
     ) => {
-      const layer = canvas as HTMLCanvasElement & { __spline?: Promise<Renderer | null> }
-      layer.__spline ??= this.#load(canvas)
-      void layer.__spline
+      const layer = this.#layerOf(canvas)
+      void layer.renderer
         .then(renderer => {
           if (!canvas.isConnected) return
           if (!renderer) throw new Error('no renderer: the canvas has no WebGL2 and no 2D context')
           const pane = flow.paneSize
           if (pane) renderer.resize(pane.width, pane.height, window.devicePixelRatio || 1)
-          this.#pack(renderer, flow, version)
+          this.#pack(renderer, layer, flow, version)
           renderer.setViewport(viewport)
           renderer.draw()
           canvas.dataset['state'] = 'on' satisfies State
           canvas.dataset['boxes'] = String(renderer.counts.boxes)
-          canvas.dataset['edges'] = String(this.#edges)
+          canvas.dataset['edges'] = String(layer.edges)
           canvas.dataset['renderer'] = renderer.kind
         })
         .catch((error: unknown) => {
@@ -54,10 +64,13 @@ export default class LodLayer extends Component<LodLayerSignature> {
     },
   )
 
-  /** The data of the last pack: a pan draws again with no new pack. */
-  #packed: number | null = null
-  /** The edges of the last pack. */
-  #edges = 0
+  #layerOf(canvas: HTMLCanvasElement): Layer {
+    const known = this.#layers.get(canvas)
+    if (known) return known
+    const layer: Layer = { renderer: this.#load(canvas), packed: null, edges: 0 }
+    this.#layers.set(canvas, layer)
+    return layer
+  }
 
   async #load(canvas: HTMLCanvasElement): Promise<Renderer | null> {
     const webgl = await import('@spline-ts/webgl')
@@ -78,9 +91,14 @@ export default class LodLayer extends Component<LodLayerSignature> {
     return webgl.createCanvas2DRenderer(canvas, options)
   }
 
-  #pack(renderer: Renderer, flow: FlowState<NodeBase, EdgeBase>, version: number): void {
-    if (this.#packed === version) return
-    this.#packed = version
+  #pack(
+    renderer: Renderer,
+    layer: Layer,
+    flow: FlowState<NodeBase, EdgeBase>,
+    version: number,
+  ): void {
+    if (layer.packed === version) return
+    layer.packed = version
     const lookup = flow.store.nodeLookup
     const boxes = new Float32Array(lookup.size * 4)
     const centers = new Map<string, [number, number, number, number]>()
@@ -103,7 +121,7 @@ export default class LodLayer extends Component<LodLayerSignature> {
       lines.set([a[0] + a[2], a[1] + a[3] / 2, b[0], b[1] + b[3] / 2], j * 4)
       j++
     }
-    this.#edges = j
+    layer.edges = j
     renderer.setLines(lines.subarray(0, j * 4), { curve: true })
   }
 

@@ -6,7 +6,7 @@ import { render, settled } from '@ember/test-helpers'
 import { tracked } from '@glimmer/tracking'
 import { testId } from '@harnessed-ts/core'
 import { ember } from '@harnessed-ts/ember'
-import { Flow, type Edge, type Node } from '@spline-ts/ember'
+import { Flow, type Edge, type FlowApi, type Node } from '@spline-ts/ember'
 import { updateNodes, type Connection } from '@spline-ts/core'
 import type { NodeChange } from '@spline-ts/core'
 import { FlowHarness, watch } from '@spline-ts/test-support'
@@ -26,6 +26,7 @@ class App {
   @tracked edges: Edge[]
   calls: NodeChange<Node>[][] = []
   connections: Connection[] = []
+  api: FlowApi | null = null
 
   constructor(nodes: Node[], edges: Edge[] = []) {
     this.nodes = nodes
@@ -37,6 +38,7 @@ class App {
     this.nodes = updateNodes(this.nodes, changes)
   }
   onConnect = (connection: Connection) => void this.connections.push(connection)
+  keep = (api: FlowApi) => void (this.api = api)
   positions = () => Object.fromEntries(this.nodes.map(node => [node.id, node.position]))
   selected = () => this.nodes.filter(node => node.selected).map(node => node.id)
 }
@@ -226,6 +228,30 @@ module('Ember | Flow cases', function (hooks) {
     await flow.state.should.equal('ready')
     await flow.nodeTexts.should.deep.equal(['a', 'b'])
     await flow.edgeEnds('a-b').should.deep.equal({ source: 'a:source', target: 'b:target' })
+  })
+
+  test('the canvas layer draws the nodes each time that it comes back', async function () {
+    const app = new App([box('a', 0, 0), box('b', 200, 0), box('c', 400, 0)])
+    app.edges = [{ id: 'a-b', source: 'a', target: 'b' }]
+    await render(
+      <template>
+        <div style="width: 800px; height: 400px">
+          <Flow @nodes={{app.nodes}} @edges={{app.edges}} @lodThreshold={{0.5}} as |flow|>
+            {{app.keep flow}}
+          </Flow>
+        </div>
+      </template>,
+    )
+    const flow = new FlowHarness(ember())
+    await flow.state.should.equal('ready')
+    for (let time = 0; time < 3; time++) {
+      await app.api!.zoomTo(0.3)
+      await flow.lodState.should.equal('on')
+      await flow.lodBoxes.should.equal(3)
+      await flow.lodEdges.should.equal(1)
+      await app.api!.zoomTo(1)
+      await flow.lodState.should.equal('off')
+    }
   })
 
   test('a drop on a handle of another flow does not connect', async function () {
