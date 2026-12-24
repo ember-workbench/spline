@@ -1,5 +1,5 @@
 // Ported from @xyflow/system (MIT, Copyright (c) 2019-2025 webkid GmbH), packages/system/src/xyresizer/utils.ts @ 1.0.1.
-import { type CoordinateExtent, type NodeOrigin } from '../types'
+import { type CoordinateExtent, type NodeOrigin, type XYPosition } from '../types'
 import { type getPointerPosition } from '../utils'
 import { type ControlPosition } from './types'
 
@@ -10,6 +10,14 @@ type GetResizeDirectionParams = {
   prevHeight: number
   affectsX: boolean
   affectsY: boolean
+}
+
+/** 1 for a positive number, -1 for a negative number, 0 for the others. */
+function signOf(delta: number) {
+  if (delta > 0) {
+    return 1
+  }
+  return delta < 0 ? -1 : 0
 }
 
 /**
@@ -33,10 +41,7 @@ export function getResizeDirection({
   const deltaWidth = width - prevWidth
   const deltaHeight = height - prevHeight
 
-  const direction = [
-    deltaWidth > 0 ? 1 : deltaWidth < 0 ? -1 : 0,
-    deltaHeight > 0 ? 1 : deltaHeight < 0 ? -1 : 0,
-  ]
+  const direction = [signOf(deltaWidth), signOf(deltaHeight)]
 
   if (deltaWidth && affectsX) {
     direction[0] = direction[0] * -1
@@ -96,6 +101,165 @@ function xor(a: boolean, b: boolean) {
   return a ? !b : b
 }
 
+type ControlDirection = ReturnType<typeof getControlDirection>
+
+type Boundaries = { minWidth: number; maxWidth: number; minHeight: number; maxHeight: number }
+
+/** The resize on one axis, before the restrictions. */
+type AxisResize = {
+  start: number
+  newSize: number
+  dist: number
+  affects: boolean
+  originOffset: number
+  minSize: number
+  maxSize: number
+}
+
+/** How much the extent of the node restricts the resize on the axis `i` (0 for x, 1 for y). */
+function getExtentClamp(axis: AxisResize, extent: CoordinateExtent | undefined, i: 0 | 1) {
+  if (!extent) {
+    return 0
+  }
+  const { start, newSize, dist, affects, originOffset } = axis
+  if (affects && dist < 0) {
+    return getLowerExtentClamp(start + dist + originOffset, extent[0][i])
+  }
+  return !affects && dist > 0
+    ? getUpperExtentClamp(start + newSize + originOffset, extent[1][i])
+    : 0
+}
+
+/** How much the extent of the child nodes restricts the resize on the axis `i`. */
+function getChildExtentClamp(axis: AxisResize, extent: CoordinateExtent | undefined, i: 0 | 1) {
+  if (!extent) {
+    return 0
+  }
+  const { start, newSize, dist, affects } = axis
+  if (affects && dist > 0) {
+    return getUpperExtentClamp(start + dist, extent[0][i])
+  }
+  return !affects && dist < 0 ? getLowerExtentClamp(start + newSize, extent[1][i]) : 0
+}
+
+/** The resize of the other axis that `keepAspectRatio` causes. */
+type AspectResize = {
+  /** The new size of the other axis. */
+  size: number
+  /** The distance of the lower side of the other axis. */
+  dist: number
+  minSize: number
+  maxSize: number
+  /** True when the upper side moves, false when the lower side moves. */
+  movesUpperSide: boolean
+  /** The other axis: 0 for x, 1 for y. */
+  i: 0 | 1
+  /** The position of a side, with the origin of the node. */
+  withOrigin: (value: number) => number
+  start: number
+}
+
+/** How much the restrictions of the other axis restrict the resize, in units of the other axis. */
+function getAspectClamps(
+  aspect: AspectResize,
+  extent: CoordinateExtent | undefined,
+  childExtent: CoordinateExtent | undefined,
+): number[] {
+  const { size, dist, movesUpperSide, i, withOrigin, start } = aspect
+  const clamps = [getSizeClamp(size, aspect.minSize, aspect.maxSize)]
+  if (extent) {
+    clamps.push(
+      movesUpperSide
+        ? getUpperExtentClamp(withOrigin(size), extent[1][i])
+        : getLowerExtentClamp(withOrigin(dist), extent[0][i]),
+    )
+  }
+  if (childExtent) {
+    clamps.push(
+      movesUpperSide
+        ? getLowerExtentClamp(start + size, childExtent[1][i])
+        : getUpperExtentClamp(start + dist, childExtent[0][i]),
+    )
+  }
+  return clamps
+}
+
+/** The distances with the aspect ratio: one axis follows the other. */
+function keepRatio(
+  dist: XYPosition,
+  isWider: boolean,
+  { isHorizontal, isVertical, affectsX, affectsY }: ControlDirection,
+  aspectRatio: number,
+): XYPosition {
+  const followsX = isHorizontal && isVertical ? isWider : isHorizontal
+  const isInverted = isHorizontal && isVertical && xor(affectsX, affectsY)
+  return followsX
+    ? { x: dist.x, y: (isInverted ? -dist.x : dist.x) / aspectRatio }
+    : { x: (isInverted ? -dist.y : dist.y) * aspectRatio, y: dist.y }
+}
+
+/** The position and the size of a node after a resize by `dist`. */
+function applyResize(
+  { x: startX, y: startY, width, height }: StartValues,
+  dist: XYPosition,
+  { affectsX, affectsY }: Pick<ControlDirection, 'affectsX' | 'affectsY'>,
+  nodeOrigin: NodeOrigin,
+) {
+  const x = affectsX ? startX + dist.x : startX
+  const y = affectsY ? startY + dist.y : startY
+
+  return {
+    width: width + (affectsX ? -dist.x : dist.x),
+    height: height + (affectsY ? -dist.y : dist.y),
+    x: nodeOrigin[0] * dist.x * (!affectsX ? 1 : -1) + x,
+    y: nodeOrigin[1] * dist.y * (!affectsY ? 1 : -1) + y,
+  }
+}
+
+/** The resize on the two axes that the pointer asks for. */
+function getAxisResizes(
+  startValues: StartValues,
+  { isHorizontal, isVertical, affectsX, affectsY }: ControlDirection,
+  { xSnapped, ySnapped }: ReturnType<typeof getPointerPosition>,
+  { minWidth, maxWidth, minHeight, maxHeight }: Boundaries,
+) {
+  const distX = Math.floor(isHorizontal ? xSnapped - startValues.pointerX : 0)
+  const distY = Math.floor(isVertical ? ySnapped - startValues.pointerY : 0)
+
+  return {
+    horizontal: {
+      start: startValues.x,
+      newSize: startValues.width + (affectsX ? -distX : distX),
+      dist: distX,
+      affects: affectsX,
+      minSize: minWidth,
+      maxSize: maxWidth,
+    },
+    vertical: {
+      start: startValues.y,
+      newSize: startValues.height + (affectsY ? -distY : distY),
+      dist: distY,
+      affects: affectsY,
+      minSize: minHeight,
+      maxSize: maxHeight,
+    },
+  }
+}
+
+/** The biggest restriction on one axis, without the aspect ratio. */
+function getAxisClamp(
+  axis: AxisResize,
+  extent: CoordinateExtent | undefined,
+  childExtent: CoordinateExtent | undefined,
+  i: 0 | 1,
+) {
+  return Math.max(
+    getSizeClamp(axis.newSize, axis.minSize, axis.maxSize),
+    getExtentClamp(axis, extent, i),
+    getChildExtentClamp(axis, childExtent, i),
+  )
+}
+
 /**
  * Calculates new width & height and x & y of node after resize based on pointer position
  * @description - Buckle up, this is a chunky one... If you want to determine the new dimensions of a node after a resize,
@@ -115,170 +279,81 @@ function xor(a: boolean, b: boolean) {
  * @param keepAspectRatio - prevent changes of asprect ratio
  * @returns x, y, width and height of the node after resize
  */
+// skillsaw-exempt CQ-PARAM: an exported function of the port, with the parameters of upstream
 export function getDimensionsAfterResize(
   startValues: StartValues,
   controlDirection: ReturnType<typeof getControlDirection>,
   pointerPosition: ReturnType<typeof getPointerPosition>,
-  boundaries: { minWidth: number; maxWidth: number; minHeight: number; maxHeight: number },
+  boundaries: Boundaries,
   keepAspectRatio: boolean,
   nodeOrigin: NodeOrigin,
   extent?: CoordinateExtent,
   childExtent?: CoordinateExtent,
 ) {
-  let { affectsX, affectsY } = controlDirection
-  const { isHorizontal, isVertical } = controlDirection
+  const { isHorizontal, isVertical, affectsX, affectsY } = controlDirection
   const isDiagonal = isHorizontal && isVertical
-
-  const { xSnapped, ySnapped } = pointerPosition
-  const { minWidth, maxWidth, minHeight, maxHeight } = boundaries
-
   const { x: startX, y: startY, width: startWidth, height: startHeight, aspectRatio } = startValues
-  let distX = Math.floor(isHorizontal ? xSnapped - startValues.pointerX : 0)
-  let distY = Math.floor(isVertical ? ySnapped - startValues.pointerY : 0)
 
-  const newWidth = startWidth + (affectsX ? -distX : distX)
-  const newHeight = startHeight + (affectsY ? -distY : distY)
+  const resizes = getAxisResizes(startValues, controlDirection, pointerPosition, boundaries)
+  const horizontal = { ...resizes.horizontal, originOffset: -nodeOrigin[0] * startWidth }
+  const vertical = { ...resizes.vertical, originOffset: -nodeOrigin[1] * startHeight }
 
-  const originOffsetX = -nodeOrigin[0] * startWidth
-  const originOffsetY = -nodeOrigin[1] * startHeight
-
-  // Check if maxWidth, minWWidth, maxHeight, minHeight are restricting the resize
-  let clampX = getSizeClamp(newWidth, minWidth, maxWidth)
-  let clampY = getSizeClamp(newHeight, minHeight, maxHeight)
-
-  // Check if extent is restricting the resize
-  if (extent) {
-    let xExtentClamp = 0
-    let yExtentClamp = 0
-    if (affectsX && distX < 0) {
-      xExtentClamp = getLowerExtentClamp(startX + distX + originOffsetX, extent[0][0])
-    } else if (!affectsX && distX > 0) {
-      xExtentClamp = getUpperExtentClamp(startX + newWidth + originOffsetX, extent[1][0])
-    }
-
-    if (affectsY && distY < 0) {
-      yExtentClamp = getLowerExtentClamp(startY + distY + originOffsetY, extent[0][1])
-    } else if (!affectsY && distY > 0) {
-      yExtentClamp = getUpperExtentClamp(startY + newHeight + originOffsetY, extent[1][1])
-    }
-
-    clampX = Math.max(clampX, xExtentClamp)
-    clampY = Math.max(clampY, yExtentClamp)
-  }
-
-  // Check if the child extent is restricting the resize
-  if (childExtent) {
-    let xExtentClamp = 0
-    let yExtentClamp = 0
-    if (affectsX && distX > 0) {
-      xExtentClamp = getUpperExtentClamp(startX + distX, childExtent[0][0])
-    } else if (!affectsX && distX < 0) {
-      xExtentClamp = getLowerExtentClamp(startX + newWidth, childExtent[1][0])
-    }
-
-    if (affectsY && distY > 0) {
-      yExtentClamp = getUpperExtentClamp(startY + distY, childExtent[0][1])
-    } else if (!affectsY && distY < 0) {
-      yExtentClamp = getLowerExtentClamp(startY + newHeight, childExtent[1][1])
-    }
-
-    clampX = Math.max(clampX, xExtentClamp)
-    clampY = Math.max(clampY, yExtentClamp)
-  }
+  // Check if the size limits and the extents are restricting the resize
+  let clampX = getAxisClamp(horizontal, extent, childExtent, 0)
+  let clampY = getAxisClamp(vertical, extent, childExtent, 1)
 
   // Check if the aspect ratio resizing of the other side is restricting the resize
-  if (keepAspectRatio) {
-    if (isHorizontal) {
-      // Check if the max dimensions might be restricting the resize
-      const aspectHeightClamp =
-        getSizeClamp(newWidth / aspectRatio, minHeight, maxHeight) * aspectRatio
-      clampX = Math.max(clampX, aspectHeightClamp)
-
-      // Check if the extent is restricting the resize
-      if (extent) {
-        const aspectExtentClamp =
-          (!affectsX && !affectsY) || (affectsX && !affectsY && isDiagonal)
-            ? getUpperExtentClamp(startY + originOffsetY + newWidth / aspectRatio, extent[1][1]) *
-              aspectRatio
-            : getLowerExtentClamp(
-                startY + originOffsetY + (affectsX ? distX : -distX) / aspectRatio,
-                extent[0][1],
-              ) * aspectRatio
-        clampX = Math.max(clampX, aspectExtentClamp)
-      }
-
-      // Check if the child extent is restricting the resize
-      if (childExtent) {
-        const aspectExtentClamp =
-          (!affectsX && !affectsY) || (affectsX && !affectsY && isDiagonal)
-            ? getLowerExtentClamp(startY + newWidth / aspectRatio, childExtent[1][1]) * aspectRatio
-            : getUpperExtentClamp(
-                startY + (affectsX ? distX : -distX) / aspectRatio,
-                childExtent[0][1],
-              ) * aspectRatio
-        clampX = Math.max(clampX, aspectExtentClamp)
-      }
-    }
-
-    // Do the same thing for vertical resizing
-    if (isVertical) {
-      const aspectWidthClamp =
-        getSizeClamp(newHeight * aspectRatio, minWidth, maxWidth) / aspectRatio
-      clampY = Math.max(clampY, aspectWidthClamp)
-
-      if (extent) {
-        const aspectExtentClamp =
-          (!affectsX && !affectsY) || (affectsY && !affectsX && isDiagonal)
-            ? getUpperExtentClamp(startX + newHeight * aspectRatio + originOffsetX, extent[1][0]) /
-              aspectRatio
-            : getLowerExtentClamp(
-                startX + (affectsY ? distY : -distY) * aspectRatio + originOffsetX,
-                extent[0][0],
-              ) / aspectRatio
-        clampY = Math.max(clampY, aspectExtentClamp)
-      }
-
-      if (childExtent) {
-        const aspectExtentClamp =
-          (!affectsX && !affectsY) || (affectsY && !affectsX && isDiagonal)
-            ? getLowerExtentClamp(startX + newHeight * aspectRatio, childExtent[1][0]) / aspectRatio
-            : getUpperExtentClamp(
-                startX + (affectsY ? distY : -distY) * aspectRatio,
-                childExtent[0][0],
-              ) / aspectRatio
-        clampY = Math.max(clampY, aspectExtentClamp)
-      }
-    }
+  if (keepAspectRatio && isHorizontal) {
+    const clamps = getAspectClamps(
+      {
+        ...vertical,
+        size: horizontal.newSize / aspectRatio,
+        dist: (affectsX ? horizontal.dist : -horizontal.dist) / aspectRatio,
+        movesUpperSide: !affectsY && (!affectsX || isDiagonal),
+        i: 1,
+        withOrigin: value => startY + vertical.originOffset + value,
+      },
+      extent,
+      childExtent,
+    )
+    clampX = Math.max(clampX, ...clamps.map(clamp => clamp * aspectRatio))
   }
 
-  distY = distY + (distY < 0 ? clampY : -clampY)
-  distX = distX + (distX < 0 ? clampX : -clampX)
-
-  if (keepAspectRatio) {
-    if (isDiagonal) {
-      if (newWidth > newHeight * aspectRatio) {
-        distY = (xor(affectsX, affectsY) ? -distX : distX) / aspectRatio
-      } else {
-        distX = (xor(affectsX, affectsY) ? -distY : distY) * aspectRatio
-      }
-    } else {
-      if (isHorizontal) {
-        distY = distX / aspectRatio
-        affectsY = affectsX
-      } else {
-        distX = distY * aspectRatio
-        affectsX = affectsY
-      }
-    }
+  // Do the same thing for vertical resizing
+  if (keepAspectRatio && isVertical) {
+    const clamps = getAspectClamps(
+      {
+        ...horizontal,
+        size: vertical.newSize * aspectRatio,
+        dist: (affectsY ? vertical.dist : -vertical.dist) * aspectRatio,
+        movesUpperSide: !affectsX && (!affectsY || isDiagonal),
+        i: 0,
+        withOrigin: value => startX + value + horizontal.originOffset,
+      },
+      extent,
+      childExtent,
+    )
+    clampY = Math.max(clampY, ...clamps.map(clamp => clamp / aspectRatio))
   }
 
-  const x = affectsX ? startX + distX : startX
-  const y = affectsY ? startY + distY : startY
-
-  return {
-    width: startWidth + (affectsX ? -distX : distX),
-    height: startHeight + (affectsY ? -distY : distY),
-    x: nodeOrigin[0] * distX * (!affectsX ? 1 : -1) + x,
-    y: nodeOrigin[1] * distY * (!affectsY ? 1 : -1) + y,
+  const dist = {
+    x: horizontal.dist + (horizontal.dist < 0 ? clampX : -clampX),
+    y: vertical.dist + (vertical.dist < 0 ? clampY : -clampY),
   }
+
+  if (!keepAspectRatio) {
+    return applyResize(startValues, dist, controlDirection, nodeOrigin)
+  }
+
+  const isWider = horizontal.newSize > vertical.newSize * aspectRatio
+  const affects = isDiagonal
+    ? controlDirection
+    : { affectsX: isHorizontal ? affectsX : affectsY, affectsY: isHorizontal ? affectsX : affectsY }
+
+  return applyResize(
+    startValues,
+    keepRatio(dist, isWider, controlDirection, aspectRatio),
+    affects,
+    nodeOrigin,
+  )
 }

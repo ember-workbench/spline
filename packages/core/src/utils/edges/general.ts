@@ -59,12 +59,10 @@ export function getElevatedEdgeZIndex({
   }
 
   const edgeZ = elevateOnSelect && selected ? zIndex + 1000 : zIndex
-  const nodeZ = Math.max(
-    sourceNode.parentId || (elevateOnSelect && sourceNode.selected) ? sourceNode.internals.z : 0,
-    targetNode.parentId || (elevateOnSelect && targetNode.selected) ? targetNode.internals.z : 0,
-  )
+  const zOf = (node: InternalNodeBase) =>
+    node.parentId || (elevateOnSelect && node.selected) ? node.internals.z : 0
 
-  return edgeZ + nodeZ
+  return edgeZ + Math.max(zOf(sourceNode), zOf(targetNode))
 }
 
 type IsEdgeVisibleParams = {
@@ -122,15 +120,28 @@ export const getEdgeId = ({
 }: Connection | EdgeBase): string =>
   `xy-edge__${source}${sourceHandle || ''}-${target}${targetHandle || ''}`
 
+/** True for the same handle id. No id, null and '' are the same. */
+const isSameHandle = (a: string | null | undefined, b: string | null | undefined) =>
+  a === b || (!a && !b)
+
 const connectionExists = (edge: EdgeBase, edges: EdgeBase[]) => {
   return edges.some(
     el =>
       el.source === edge.source &&
       el.target === edge.target &&
-      (el.sourceHandle === edge.sourceHandle || (!el.sourceHandle && !edge.sourceHandle)) &&
-      (el.targetHandle === edge.targetHandle || (!el.targetHandle && !edge.targetHandle)),
+      isSameHandle(el.sourceHandle, edge.sourceHandle) &&
+      isSameHandle(el.targetHandle, edge.targetHandle),
   )
 }
+
+/** A copy of an edge, or the edge of a connection. */
+const toEdge = <EdgeType extends EdgeBase>(
+  edgeParams: EdgeType | Connection,
+  edgeIdGenerator: GetEdgeId,
+): EdgeType =>
+  isEdgeBase(edgeParams)
+    ? { ...(edgeParams as EdgeType) }
+    : ({ ...edgeParams, id: edgeIdGenerator(edgeParams) } as EdgeType)
 
 export type AddEdgeOptions = {
   /**
@@ -167,17 +178,7 @@ export const addEdge = <EdgeType extends EdgeBase>(
     return edges
   }
 
-  const edgeIdGenerator = options.getEdgeId || getEdgeId
-
-  let edge: EdgeType
-  if (isEdgeBase(edgeParams)) {
-    edge = { ...edgeParams }
-  } else {
-    edge = {
-      ...edgeParams,
-      id: edgeIdGenerator(edgeParams),
-    } as EdgeType
-  }
+  const edge = toEdge<EdgeType>(edgeParams, options.getEdgeId || getEdgeId)
 
   if (connectionExists(edge, edges)) {
     return edges

@@ -2,7 +2,7 @@
 import { type EdgePosition } from '../../types/edges'
 import { ConnectionMode, type OnError } from '../../types/general'
 import { type HandleBounds, type InternalNodeBase } from '../../types'
-import { Position, type XYPosition } from '../../types/utils'
+import { Position, type Rect, type XYPosition } from '../../types/utils'
 import { errorMessages } from '../constants'
 import { getNodeDimensions } from '../general'
 
@@ -24,6 +24,17 @@ function isNodeInitialized(node: InternalNodeBase): boolean {
   )
 }
 
+/** The handles of a node, by type. */
+function getHandles({ internals }: InternalNodeBase): {
+  source: HandleBounds[]
+  target: HandleBounds[]
+} {
+  return {
+    source: internals.handleBounds?.source ?? [],
+    target: internals.handleBounds?.target ?? [],
+  }
+}
+
 export function getEdgePosition(params: GetEdgePositionParams): EdgePosition | null {
   const { sourceNode, targetNode } = params
 
@@ -31,15 +42,15 @@ export function getEdgePosition(params: GetEdgePositionParams): EdgePosition | n
     return null
   }
 
-  const sourceHandleBounds = sourceNode.internals.handleBounds
-  const targetHandleBounds = targetNode.internals.handleBounds
+  const { source: sourceHandles } = getHandles(sourceNode)
+  const { source: looseHandles, target: targetHandles } = getHandles(targetNode)
 
-  const sourceHandle = getHandle(sourceHandleBounds?.source ?? [], params.sourceHandle)
+  const sourceHandle = getHandle(sourceHandles, params.sourceHandle)
   const targetHandle = getHandle(
     // when connection type is loose we can define all handles as sources and connect source -> source
     params.connectionMode === ConnectionMode.Strict
-      ? (targetHandleBounds?.target ?? [])
-      : (targetHandleBounds?.target ?? []).concat(targetHandleBounds?.source ?? []),
+      ? targetHandles
+      : targetHandles.concat(looseHandles),
     params.targetHandle,
   )
 
@@ -56,8 +67,8 @@ export function getEdgePosition(params: GetEdgePositionParams): EdgePosition | n
     return null
   }
 
-  const sourcePosition = sourceHandle?.position || Position.Bottom
-  const targetPosition = targetHandle?.position || Position.Top
+  const sourcePosition = sourceHandle.position || Position.Bottom
+  const targetPosition = targetHandle.position || Position.Top
   const source = getHandlePosition(sourceNode, sourceHandle, sourcePosition)
   const target = getHandlePosition(targetNode, targetHandle, targetPosition)
 
@@ -85,9 +96,12 @@ export function getHandlePosition(
     return { x: x + width / 2, y: y + height / 2 }
   }
 
-  const position = handle?.position ?? fallbackPosition
+  return getSidePoint({ x, y, width, height }, handle?.position ?? fallbackPosition)
+}
 
-  switch (position) {
+/** The middle of a side of a rect. */
+function getSidePoint({ x, y, width, height }: Rect, side: Position): XYPosition {
+  switch (side) {
     case Position.Top:
       return { x: x + width / 2, y }
     case Position.Right:

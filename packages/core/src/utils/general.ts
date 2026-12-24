@@ -100,6 +100,21 @@ export const boxToRect = ({ x, y, x2, y2 }: Box): Rect => ({
   height: y2 - y,
 })
 
+type SizedNode = {
+  measured?: { width?: number; height?: number }
+  width?: number
+  height?: number
+  initialWidth?: number
+  initialHeight?: number
+}
+
+/** The width of a node: measured, given, or initial. */
+const getNodeWidth = (node: SizedNode) => node.measured?.width ?? node.width ?? node.initialWidth
+
+/** The height of a node: measured, given, or initial. */
+const getNodeHeight = (node: SizedNode) =>
+  node.measured?.height ?? node.height ?? node.initialHeight
+
 export const nodeToRect = (
   node: InternalNodeBase | NodeBase,
   nodeOrigin: NodeOrigin = [0, 0],
@@ -108,12 +123,7 @@ export const nodeToRect = (
     ? node.internals.positionAbsolute
     : getNodePositionWithOrigin(node, nodeOrigin)
 
-  return {
-    x,
-    y,
-    width: node.measured?.width ?? node.width ?? node.initialWidth ?? 0,
-    height: node.measured?.height ?? node.height ?? node.initialHeight ?? 0,
-  }
+  return { x, y, width: getNodeWidth(node) ?? 0, height: getNodeHeight(node) ?? 0 }
 }
 
 export const nodeToBox = (
@@ -124,17 +134,13 @@ export const nodeToBox = (
     ? node.internals.positionAbsolute
     : getNodePositionWithOrigin(node, nodeOrigin)
 
-  return {
-    x,
-    y,
-    x2: x + (node.measured?.width ?? node.width ?? node.initialWidth ?? 0),
-    y2: y + (node.measured?.height ?? node.height ?? node.initialHeight ?? 0),
-  }
+  return { x, y, x2: x + (getNodeWidth(node) ?? 0), y2: y + (getNodeHeight(node) ?? 0) }
 }
 
 export const getBoundsOfRects = (rect1: Rect, rect2: Rect): Rect =>
   boxToRect(getBoundsOfBoxes(rectToBox(rect1), rectToBox(rect2)))
 
+// skillsaw-exempt CQ-PARAM: an exported function of the port, with the parameters of upstream
 export const getRectsOverlappingArea = (
   aX: number,
   aY: number,
@@ -227,18 +233,12 @@ function parsePadding(padding: PaddingWithUnit, viewport: number): number {
     return Math.floor(padding)
   }
 
-  if (typeof padding === 'string' && padding.endsWith('px')) {
-    const paddingValue = parseFloat(padding)
-    if (!Number.isNaN(paddingValue)) {
-      return Math.floor(paddingValue)
-    }
+  const value = typeof padding === 'string' ? parseFloat(padding) : NaN
+  if (!Number.isNaN(value) && padding.endsWith('px')) {
+    return Math.floor(value)
   }
-
-  if (typeof padding === 'string' && padding.endsWith('%')) {
-    const paddingValue = parseFloat(padding)
-    if (!Number.isNaN(paddingValue)) {
-      return Math.floor(viewport * paddingValue * 0.01)
-    }
+  if (!Number.isNaN(value) && padding.endsWith('%')) {
+    return Math.floor(viewport * value * 0.01)
   }
 
   console.error(
@@ -274,10 +274,12 @@ function parsePaddings(
   }
 
   if (typeof padding === 'object') {
-    const top = parsePadding(padding.top ?? padding.y ?? 0, height)
-    const bottom = parsePadding(padding.bottom ?? padding.y ?? 0, height)
-    const left = parsePadding(padding.left ?? padding.x ?? 0, width)
-    const right = parsePadding(padding.right ?? padding.x ?? 0, width)
+    const x = padding.x ?? 0
+    const y = padding.y ?? 0
+    const top = parsePadding(padding.top ?? y, height)
+    const bottom = parsePadding(padding.bottom ?? y, height)
+    const left = parsePadding(padding.left ?? x, width)
+    const right = parsePadding(padding.right ?? x, width)
     return { top, right, bottom, left, x: left + right, y: top + bottom }
   }
 
@@ -288,18 +290,14 @@ function parsePaddings(
  * Calculates the resulting paddings if the new viewport is applied
  * @internal
  * @param bounds - Bounds to fit inside viewport
- * @param x - X position of the viewport
- * @param y - Y position of the viewport
- * @param zoom - Zoom level of the viewport
+ * @param viewport - The viewport
  * @param width - Width of the viewport
  * @param height - Height of the viewport
  * @returns An object with the minimum padding required to fit the bounds inside the viewport
  */
 function calculateAppliedPaddings(
   bounds: Rect,
-  x: number,
-  y: number,
-  zoom: number,
+  { x, y, zoom }: Viewport,
   width: number,
   height: number,
 ) {
@@ -337,6 +335,7 @@ function calculateAppliedPaddings(
  * { x: 0, y: 0, width: 100, height: 100},
  * 1200, 800, 0.5, 2);
  */
+// skillsaw-exempt CQ-PARAM: an exported function of the port, with the parameters of upstream
 export const getViewportForBounds = (
   bounds: Rect,
   width: number,
@@ -361,7 +360,7 @@ export const getViewportForBounds = (
   const y = height / 2 - boundsCenterY * clampedZoom
 
   // Then we calculate the minimum padding, to respect asymmetric paddings
-  const newPadding = calculateAppliedPaddings(bounds, x, y, clampedZoom, width, height)
+  const newPadding = calculateAppliedPaddings(bounds, { x, y, zoom: clampedZoom }, width, height)
 
   // We only want to have an offset if the newPadding is smaller than the required padding
   const offset = {
@@ -387,24 +386,12 @@ export function isCoordinateExtent(
   return extent !== undefined && extent !== null && extent !== 'parent'
 }
 
-export function getNodeDimensions(node: {
-  measured?: { width?: number; height?: number }
-  width?: number
-  height?: number
-  initialWidth?: number
-  initialHeight?: number
-}): { width: number; height: number } {
-  return {
-    width: node.measured?.width ?? node.width ?? node.initialWidth ?? 0,
-    height: node.measured?.height ?? node.height ?? node.initialHeight ?? 0,
-  }
+export function getNodeDimensions(node: SizedNode): { width: number; height: number } {
+  return { width: getNodeWidth(node) ?? 0, height: getNodeHeight(node) ?? 0 }
 }
 
 export function nodeHasDimensions<NodeType extends NodeBase = NodeBase>(node: NodeType): boolean {
-  return (
-    (node.measured?.width ?? node.width ?? node.initialWidth) !== undefined &&
-    (node.measured?.height ?? node.height ?? node.initialHeight) !== undefined
-  )
+  return getNodeWidth(node) !== undefined && getNodeHeight(node) !== undefined
 }
 
 /**
@@ -417,6 +404,7 @@ export function nodeHasDimensions<NodeType extends NodeBase = NodeBase>(node: No
  * @param nodeOrigin
  * @returns an internal node with an absolute position
  */
+// skillsaw-exempt CQ-PARAM: an exported function of the port, with the parameters of upstream
 export function evaluateAbsolutePosition(
   position: XYPosition,
   dimensions: { width?: number; height?: number } = { width: 0, height: 0 },
@@ -473,31 +461,23 @@ export function mergeAriaLabelConfig(partial?: Partial<AriaLabelConfig>): AriaLa
   return { ...defaultAriaLabelConfig, ...(partial || {}) }
 }
 
+/** True for an element that is in the document, but that nobody can see. */
+function isInvisible(element: Element): boolean {
+  const { display, visibility, opacity } = getComputedStyle(element)
+  if (display === 'none' || opacity === '0') return true
+  if (visibility === 'hidden' || visibility === 'collapse') return true
+  const { width, height } = element.getBoundingClientRect()
+  return width === 0 && height === 0
+}
+
 export function isAttributionVisible(library: string) {
   if (typeof document === 'undefined') return true
 
   const pane = document.querySelector(`.${library}-flow__pane`)
-  if (!pane || !pane.isConnected) return true
-
-  const paneStyle = getComputedStyle(pane)
-  if (paneStyle.display === 'none') return true
-  if (paneStyle.visibility === 'hidden' || paneStyle.visibility === 'collapse') return true
-  if (paneStyle.opacity === '0') return true
-  if (paneStyle.width === '0' && paneStyle.height === '0') return true
-  const paneRect = pane.getBoundingClientRect()
-  if (paneRect.width === 0 && paneRect.height === 0) return true
+  if (!pane || !pane.isConnected || isInvisible(pane)) return true
+  const { width, height } = getComputedStyle(pane)
+  if (width === '0' && height === '0') return true
 
   const attr = document.querySelector(`.${library}-flow__attribution`)
-  if (!attr || !attr.isConnected) return false
-
-  const style = getComputedStyle(attr)
-
-  if (style.display === 'none') return false
-  if (style.visibility === 'hidden' || style.visibility === 'collapse') return false
-  if (style.opacity === '0') return false
-
-  const rect = attr.getBoundingClientRect()
-  if (rect.width === 0 && rect.height === 0) return false
-
-  return true
+  return !!attr && attr.isConnected && !isInvisible(attr)
 }
