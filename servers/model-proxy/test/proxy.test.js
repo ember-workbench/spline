@@ -206,3 +206,111 @@ test('parseFlowLine keeps only the known fields, and checks the limits', () => {
   for (let i = 0; i < 15; i++) parseFlowLine(node(`n${i}`, 'N'), state)
   assert.equal(parseFlowLine(node('extra', 'E'), state).ok, false)
 })
+
+const reasonOf = (value, state = { nodes: new Set(['a', 'b']), edges: 0 }) =>
+  parseFlowLine(typeof value === 'string' ? value : JSON.stringify(value), state).reason
+
+test('parseFlowLine gives the first reason that applies', () => {
+  const path = '/state/nodes/-'
+  assert.equal(reasonOf('not JSON'), 'The line is not JSON.')
+  for (const value of ['null', '1', '[]', '{}', '{"op":"remove"}'])
+    assert.equal(reasonOf(value), 'Only "add" is allowed.')
+  for (const value of [undefined, null, [], 'x'])
+    assert.equal(reasonOf({ op: 'add', path, value }), 'The value is not an object.')
+  for (const other of ['/state/nodes/0', undefined, 'constructor'])
+    assert.equal(reasonOf({ op: 'add', path: other, value: {} }), 'The path is not known.')
+  const full = { nodes: new Set(Array.from({ length: 16 }, (_, i) => `n${i}`)), edges: 24 }
+  assert.equal(reasonOf({ op: 'add', path, value: {} }, full), 'Too many nodes.')
+  assert.equal(reasonOf(edge('n0', 'n1'), full), 'Too many edges.')
+  assert.equal(reasonOf({ op: 'add', path, value: {} }), 'The id of the node is not valid.')
+  assert.equal(reasonOf(node('a', '')), 'The id of the node is not unique.')
+  assert.equal(reasonOf(node('c', '  ', 'x')), 'The label is empty or too long.')
+  assert.equal(
+    reasonOf({ op: 'add', path, value: { id: 'c', label: 1 } }),
+    'The label is empty or too long.',
+  )
+  for (const kind of ['robot', 'constructor', null])
+    assert.equal(reasonOf(node('c', 'C', kind)), 'The kind of the node is not known.')
+  assert.equal(reasonOf(edge('a', 'zz')), 'The edge names an unknown node.')
+  assert.equal(reasonOf(edge('zz', 'a')), 'The edge names an unknown node.')
+  assert.equal(
+    reasonOf({ op: 'add', path: '/state/edges/-', value: {} }),
+    'The edge names an unknown node.',
+  )
+  assert.equal(reasonOf(edge('a', 'a')), 'The edge goes back to its node.')
+})
+
+test('parseFlowLine keeps the label of an edge when it is short text, and counts the edge', () => {
+  const state = { nodes: new Set(['a', 'b']), edges: 0 }
+  const labelled = label =>
+    parseFlowLine(
+      JSON.stringify({
+        op: 'add',
+        path: '/state/edges/-',
+        value: { source: 'a', target: 'b', label },
+      }),
+      state,
+    ).op.value
+  assert.deepEqual(labelled(' yes '), { id: 'a-b', source: 'a', target: 'b', label: 'yes' })
+  assert.deepEqual(labelled('x'.repeat(25)), { id: 'a-b', source: 'a', target: 'b' })
+  assert.deepEqual(labelled(3), { id: 'a-b', source: 'a', target: 'b' })
+  assert.equal(state.edges, 3)
+})
+
+test('refuses a method that is not POST', async () => {
+  const handler = createFlowHandler({ model: fakeModel(''), allowedOrigins: [ORIGIN] })
+  const response = await handler(
+    new Request('https://proxy.example/api/flow', { headers: { origin: ORIGIN } }),
+  )
+  assert.equal(response.status, 405)
+  assert.equal(response.headers.get('allow'), 'POST, OPTIONS')
+  assert.equal(response.headers.get('access-control-allow-origin'), ORIGIN)
+  assert.equal(await response.text(), 'Use POST.')
+})
+
+test('refuses a body that is not JSON', async () => {
+  const handler = createFlowHandler({ model: fakeModel(''), allowedOrigins: [ORIGIN] })
+  const request = new Request('https://proxy.example/api/flow', {
+    method: 'POST',
+    headers: { origin: ORIGIN },
+    body: '{',
+  })
+  const response = await handler(request)
+  assert.equal(response.status, 400)
+  assert.equal(await response.text(), 'Send { "prompt": "..." } with 1 to 500 characters.')
+})
+
+test('counts the blank lines of the model, but not a blank rest', async () => {
+  const handler = createFlowHandler({
+    model: fakeModel(`\n\`\`\`json\nbad\n${node('a', 'A')}\n\`\`\`\nalso bad\n  `),
+    allowedOrigins: [ORIGIN],
+  })
+  const parts = await partsOf(await handler(post({ prompt: 'x' })))
+  assert.deepEqual(
+    parts.map(part => (part.type === 'data-skipped' ? part.data.line : (part.type ?? part))),
+    ['start', 3, 'data-spec', 6, 'finish', '[DONE]'],
+  )
+})
+
+test('uses the options for the length of a prompt and for an error of the model', async () => {
+  const errors = []
+  const model = {
+    stream() {
+      throw new Error('overloaded')
+    },
+  }
+  const handler = createFlowHandler({
+    model,
+    allowedOrigins: [ORIGIN],
+    maxPromptLength: 3,
+    onError: error => errors.push(error.message),
+  })
+  assert.equal((await handler(post({ prompt: ' abcd ' }))).status, 400)
+  const response = await handler(post({ prompt: ' abc ' }))
+  assert.equal(response.status, 200)
+  assert.deepEqual((await partsOf(response)).slice(-2), [
+    { type: 'error', errorText: 'The model did not answer.' },
+    '[DONE]',
+  ])
+  assert.deepEqual(errors, ['overloaded'])
+})
