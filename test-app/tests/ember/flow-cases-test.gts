@@ -285,6 +285,28 @@ module('Ember | Flow cases', function (hooks) {
     }
   })
 
+  test('a layout animation ends with no change when the flow goes away', async function () {
+    const app = new App([box('a', 0, 0), box('b', 200, 0)])
+    await render(
+      <template>
+        <div style="width: 800px; height: 400px">
+          <Flow @nodes={{app.nodes}} @onNodesChange={{app.onNodesChange}} as |flow|>
+            {{app.keep flow}}
+          </Flow>
+        </div>
+      </template>,
+    )
+    await new FlowHarness(ember()).state.should.equal('ready')
+    app.calls = []
+    const moved = app.api!.applyLayout(
+      { positions: new Map([['a', { x: 50, y: 50 }]]) },
+      { duration: 200 },
+    )
+    await clearRender()
+    await moved
+    await watch(ember(), () => app.calls).value.should.deep.equal([])
+  })
+
   test('a drop on a handle of another flow does not connect', async function () {
     const first = new App([box('a', 0, 0), box('b', 0, 300)])
     const second = new App([box('a', 0, 0), box('b', 0, 100)])

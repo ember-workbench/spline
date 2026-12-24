@@ -506,6 +506,7 @@ export default class Flow<
       await new Promise<void>(resolve => {
         const begin = performance.now()
         const frame = (now: number) => {
+          if (isDestroying(this)) return resolve()
           const t = Math.min(1, (now - begin) / time)
           const k = ease(t)
           const live = new Map<string, XYPosition>()
@@ -528,6 +529,8 @@ export default class Flow<
         }
         requestAnimationFrame(frame)
       })
+      // The flow went away during the animation: the app gets no change from it.
+      if (isDestroying(this)) return
       state.clearLivePositions()
     }
     const changes: NodeChange<NodeType>[] = []
