@@ -49,7 +49,11 @@ function separate(bodies: Body[], gap: number): void {
         const across = (body.breadth + other.breadth) / 2 + gap
         const along = (body.depth + other.depth) / 2 + gap
         if (Math.abs(body.x! - other.x!) < across && Math.abs(body.y! - other.y!) < along) {
-          body.x = other.x! + across
+          // The sum can round down. Then the two still seem to overlap after the move, and
+          // without this test the body moves to the same place for ever.
+          const x = other.x! + across
+          if (x <= body.x!) continue
+          body.x = x
           moved = true
         }
       }
