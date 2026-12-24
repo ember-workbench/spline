@@ -42,7 +42,7 @@ const EDGES = '/state/edges/-'
  */
 const isObject = value => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-/** @param {unknown} value @param {number} max */
+/** @param {unknown} value @param {number} max @returns {value is string} */
 const isText = (value, max) =>
   typeof value === 'string' && value.trim().length > 0 && value.length <= max
 
@@ -51,6 +51,62 @@ const isText = (value, max) =>
  * @typedef {{ op: 'add', path: string, value: Record<string, string> }} FlowOp
  * @typedef {{ ok: true, op: FlowOp } | { ok: false, reason: string } | { ok: null }} FlowLine
  */
+
+/** @param {string} reason @returns {FlowLine} */
+const skipped = reason => ({ ok: false, reason })
+
+/** @param {unknown} value @returns {value is string} */
+const isNodeId = value => typeof value === 'string' && ID.test(value)
+
+/** @param {unknown} value @returns {value is string} */
+const isKind = value => typeof value === 'string' && KINDS.includes(value)
+
+/** @param {unknown} value @param {FlowLineState} state @returns {value is string} */
+const isKnownNode = (value, state) => typeof value === 'string' && state.nodes.has(value)
+
+/** @param {Record<string, unknown>} item @param {FlowLineState} state @returns {FlowLine} */
+function nodeLine(item, state) {
+  if (state.nodes.size >= MAX_NODES) return skipped('Too many nodes.')
+  const { id, label, kind } = item
+  if (!isNodeId(id)) return skipped('The id of the node is not valid.')
+  if (state.nodes.has(id)) return skipped('The id of the node is not unique.')
+  if (!isText(label, 40)) return skipped('The label is empty or too long.')
+  if (!isKind(kind)) return skipped('The kind of the node is not known.')
+  state.nodes.add(id)
+  return { ok: true, op: { op: 'add', path: NODES, value: { id, label: label.trim(), kind } } }
+}
+
+/** @param {Record<string, unknown>} item @param {FlowLineState} state @returns {FlowLine} */
+function edgeLine(item, state) {
+  if (state.edges >= MAX_EDGES) return skipped('Too many edges.')
+  const { source, target, label } = item
+  if (!isKnownNode(source, state) || !isKnownNode(target, state))
+    return skipped('The edge names an unknown node.')
+  if (source === target) return skipped('The edge goes back to its node.')
+  state.edges++
+  /** @type {Record<string, string>} */
+  const value = { id: `${source}-${target}`, source, target }
+  if (isText(label, 24)) value.label = label.trim()
+  return { ok: true, op: { op: 'add', path: EDGES, value } }
+}
+
+/** The JSON value of a text, or `undefined` when the text is not JSON. @param {string} text */
+function parseJson(text) {
+  try {
+    return /** @type {unknown} */ (JSON.parse(text))
+  } catch {
+    return undefined
+  }
+}
+
+/** @param {unknown} patch @param {FlowLineState} state @returns {FlowLine} */
+function patchLine(patch, state) {
+  if (!isObject(patch) || patch.op !== 'add') return skipped('Only "add" is allowed.')
+  if (!isObject(patch.value)) return skipped('The value is not an object.')
+  if (patch.path === NODES) return nodeLine(patch.value, state)
+  if (patch.path === EDGES) return edgeLine(patch.value, state)
+  return skipped('The path is not known.')
+}
 
 /**
  * Checks one line of the model. A good line gives a patch with only the known fields. An empty
@@ -63,53 +119,8 @@ const isText = (value, max) =>
 export function parseFlowLine(line, state) {
   const text = line.trim()
   if (text === '' || text.startsWith('```')) return { ok: null }
-  /** @type {unknown} */
-  let value
-  try {
-    value = JSON.parse(text)
-  } catch {
-    return { ok: false, reason: 'The line is not JSON.' }
-  }
-  if (!isObject(value) || value.op !== 'add') return { ok: false, reason: 'Only "add" is allowed.' }
-  const item = value.value
-  if (!isObject(item)) return { ok: false, reason: 'The value is not an object.' }
-  if (value.path === NODES) {
-    if (state.nodes.size >= MAX_NODES) return { ok: false, reason: 'Too many nodes.' }
-    if (typeof item.id !== 'string' || !ID.test(item.id))
-      return { ok: false, reason: 'The id of the node is not valid.' }
-    if (state.nodes.has(item.id)) return { ok: false, reason: 'The id of the node is not unique.' }
-    if (!isText(item.label, 40) || typeof item.label !== 'string')
-      return { ok: false, reason: 'The label is empty or too long.' }
-    if (typeof item.kind !== 'string' || !KINDS.includes(item.kind))
-      return { ok: false, reason: 'The kind of the node is not known.' }
-    state.nodes.add(item.id)
-    return {
-      ok: true,
-      op: {
-        op: 'add',
-        path: NODES,
-        value: { id: item.id, label: item.label.trim(), kind: item.kind },
-      },
-    }
-  }
-  if (value.path === EDGES) {
-    if (state.edges >= MAX_EDGES) return { ok: false, reason: 'Too many edges.' }
-    const { source, target } = item
-    if (
-      typeof source !== 'string' ||
-      typeof target !== 'string' ||
-      !state.nodes.has(source) ||
-      !state.nodes.has(target)
-    )
-      return { ok: false, reason: 'The edge names an unknown node.' }
-    if (source === target) return { ok: false, reason: 'The edge goes back to its node.' }
-    state.edges++
-    /** @type {Record<string, string>} */
-    const out = { id: `${source}-${target}`, source, target }
-    if (isText(item.label, 24) && typeof item.label === 'string') out.label = item.label.trim()
-    return { ok: true, op: { op: 'add', path: EDGES, value: out } }
-  }
-  return { ok: false, reason: 'The path is not known.' }
+  const patch = parseJson(text)
+  return patch === undefined ? skipped('The line is not JSON.') : patchLine(patch, state)
 }
 
 /**
@@ -150,6 +161,110 @@ function clientAddress(request) {
 const sse = part => `data: ${typeof part === 'string' ? part : JSON.stringify(part)}\n\n`
 
 /**
+ * The lines of a text that comes in chunks. The last line can have no line end; the text after
+ * the last line end counts only when it is not blank.
+ *
+ * @param {AsyncIterable<string>} chunks
+ */
+async function* linesOf(chunks) {
+  let buffer = ''
+  for await (const chunk of chunks) {
+    buffer += chunk
+    let end
+    while ((end = buffer.indexOf('\n')) >= 0) {
+      yield buffer.slice(0, end)
+      buffer = buffer.slice(end + 1)
+    }
+  }
+  if (buffer.trim() !== '') yield buffer
+}
+
+/**
+ * The parts of the UI message stream for the text of the model.
+ *
+ * @param {AsyncIterable<string>} chunks
+ */
+async function* partsOf(chunks) {
+  /** @type {FlowLineState} */
+  const state = { nodes: new Set(), edges: 0 }
+  let line = 0
+  for await (const text of linesOf(chunks)) {
+    line++
+    const result = parseFlowLine(text, state)
+    if (result.ok === true) yield { type: 'data-spec', id: 'flow', data: result.op }
+    else if (result.ok === false)
+      yield { type: 'data-skipped', data: { line, reason: result.reason } }
+  }
+}
+
+/**
+ * The body of a good answer: the parts of the model as Server-Sent Events. When the page goes
+ * away, the stream stops the model.
+ *
+ * @param {ModelClient} model
+ * @param {string} prompt
+ * @param {(error: unknown) => void} onError
+ */
+function flowStream(model, prompt, onError) {
+  const encoder = new TextEncoder()
+  const abort = new AbortController()
+  return new ReadableStream({
+    async start(controller) {
+      /** @param {unknown} part */
+      const send = part => controller.enqueue(encoder.encode(sse(part)))
+      send({ type: 'start' })
+      try {
+        for await (const part of partsOf(model.stream(prompt, abort.signal))) send(part)
+        send({ type: 'finish' })
+      } catch (error) {
+        // The page went away: the stream is closed, and the model did not fail.
+        if (abort.signal.aborted) return
+        onError(error)
+        send({ type: 'error', errorText: 'The model did not answer.' })
+      }
+      send('[DONE]')
+      controller.close()
+    },
+    cancel() {
+      abort.abort()
+    },
+  })
+}
+
+/** @param {string} origin */
+const corsHeaders = origin => ({
+  'access-control-allow-origin': origin,
+  'access-control-allow-methods': 'POST, OPTIONS',
+  'access-control-allow-headers': 'content-type',
+  'access-control-max-age': '600',
+  vary: 'origin',
+})
+
+/**
+ * The answer to a request that is not a `POST`, or `null` for a `POST`.
+ *
+ * @param {string} method
+ * @param {Record<string, string>} cors
+ */
+function answerMethod(method, cors) {
+  if (method === 'OPTIONS') return new Response(null, { status: 204, headers: cors })
+  if (method === 'POST') return null
+  return new Response('Use POST.', { status: 405, headers: { ...cors, allow: 'POST, OPTIONS' } })
+}
+
+/** The trimmed prompt of a request, or '' when the body has none. @param {Request} request */
+async function promptOf(request) {
+  /** @type {unknown} */
+  let body
+  try {
+    body = await request.json()
+  } catch {
+    return ''
+  }
+  return isObject(body) && typeof body.prompt === 'string' ? body.prompt.trim() : ''
+}
+
+/**
  * Makes the handler of `POST /api/flow`: a Web `Request` in, a streamed `Response` out.
  *
  * @param {ProxyOptions} options
@@ -162,88 +277,15 @@ export function createFlowHandler(options) {
   const maxPrompt = options.maxPromptLength ?? 500
   const onError = options.onError ?? (error => globalThis.console.error('model-proxy:', error))
 
-  return async request => {
-    const origin = request.headers.get('origin') ?? ''
-    if (!allowed.has(origin)) return new Response('Origin not allowed.', { status: 403 })
-    const cors = {
-      'access-control-allow-origin': origin,
-      'access-control-allow-methods': 'POST, OPTIONS',
-      'access-control-allow-headers': 'content-type',
-      'access-control-max-age': '600',
-      vary: 'origin',
-    }
-    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors })
-    if (request.method !== 'POST')
-      return new Response('Use POST.', {
-        status: 405,
-        headers: { ...cors, allow: 'POST, OPTIONS' },
-      })
-
-    const wait = limiter.take(clientAddress(request))
-    if (wait > 0)
-      return new Response('Too many requests.', {
-        status: 429,
-        headers: { ...cors, 'retry-after': String(wait) },
-      })
-
-    /** @type {unknown} */
-    let body
-    try {
-      body = await request.json()
-    } catch {
-      body = null
-    }
-    const prompt = isObject(body) && typeof body.prompt === 'string' ? body.prompt.trim() : ''
+  /** @param {Request} request @param {Record<string, string>} cors */
+  const answerPrompt = async (request, cors) => {
+    const prompt = await promptOf(request)
     if (prompt === '' || prompt.length > maxPrompt)
       return new Response(`Send { "prompt": "..." } with 1 to ${maxPrompt} characters.`, {
         status: 400,
         headers: cors,
       })
-
-    const encoder = new TextEncoder()
-    const abort = new AbortController()
-    const stream = new ReadableStream({
-      async start(controller) {
-        /** @param {unknown} part */
-        const send = part => controller.enqueue(encoder.encode(sse(part)))
-        /** @type {FlowLineState} */
-        const state = { nodes: new Set(), edges: 0 }
-        let buffer = ''
-        let lineNumber = 0
-        /** @param {string} text */
-        const line = text => {
-          lineNumber++
-          const result = parseFlowLine(text, state)
-          if (result.ok === true) send({ type: 'data-spec', id: 'flow', data: result.op })
-          else if (result.ok === false)
-            send({ type: 'data-skipped', data: { line: lineNumber, reason: result.reason } })
-        }
-        send({ type: 'start' })
-        try {
-          for await (const chunk of options.model.stream(prompt, abort.signal)) {
-            buffer += chunk
-            let end
-            while ((end = buffer.indexOf('\n')) >= 0) {
-              line(buffer.slice(0, end))
-              buffer = buffer.slice(end + 1)
-            }
-          }
-          if (buffer.trim() !== '') line(buffer)
-          send({ type: 'finish' })
-        } catch (error) {
-          // The page went away: the stream is closed, and the model did not fail.
-          if (abort.signal.aborted) return
-          onError(error)
-          send({ type: 'error', errorText: 'The model did not answer.' })
-        }
-        send('[DONE]')
-        controller.close()
-      },
-      cancel() {
-        abort.abort()
-      },
-    })
-    return new Response(stream, {
+    return new Response(flowStream(options.model, prompt, onError), {
       status: 200,
       headers: {
         ...cors,
@@ -252,6 +294,21 @@ export function createFlowHandler(options) {
         'x-vercel-ai-ui-message-stream': 'v1',
       },
     })
+  }
+
+  return async request => {
+    const origin = request.headers.get('origin') ?? ''
+    if (!allowed.has(origin)) return new Response('Origin not allowed.', { status: 403 })
+    const cors = corsHeaders(origin)
+    const answer = answerMethod(request.method, cors)
+    if (answer) return answer
+    const wait = limiter.take(clientAddress(request))
+    if (wait > 0)
+      return new Response('Too many requests.', {
+        status: 429,
+        headers: { ...cors, 'retry-after': String(wait) },
+      })
+    return answerPrompt(request, cors)
   }
 }
 
