@@ -794,7 +794,10 @@ export class PaneController<NodeType extends NodeBase, EdgeType extends EdgeBase
     gesture.started = true
     const pointer = this.#flowPoint(this.#last)
     const below = this.#document.elementFromPoint(this.#last.x, this.#last.y)
-    let target: Element | null = below?.closest('.spline-handle') ?? null
+    // A handle of another flow on the page is no target: its node ids are of the other flow.
+    let target: Element | null = this.#pane.contains(below)
+      ? (below?.closest('.spline-handle') ?? null)
+      : null
     let toHandle: HandleBounds | null
     let toNodeId: string | null
     if (target) {

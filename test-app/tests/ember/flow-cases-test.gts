@@ -4,6 +4,7 @@ import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
 import { render, settled } from '@ember/test-helpers'
 import { tracked } from '@glimmer/tracking'
+import { testId } from '@harnessed-ts/core'
 import { ember } from '@harnessed-ts/ember'
 import { Flow, type Edge, type Node } from '@spline-ts/ember'
 import { updateNodes, type Connection } from '@spline-ts/core'
@@ -80,5 +81,31 @@ module('Ember | Flow cases', function (hooks) {
     await flow.hasConnectionLine.should.equal(false)
     await flow.releasePointer()
     await watch(ember(), () => app.connections).value.should.deep.equal([])
+  })
+
+  test('a drop on a handle of another flow does not connect', async function () {
+    const first = new App([box('a', 0, 0), box('b', 0, 300)])
+    const second = new App([box('a', 0, 0), box('b', 0, 100)])
+    await render(
+      <template>
+        <div style="width: 300px; height: 380px; float: left">
+          <Flow @nodes={{first.nodes}} @onConnect={{first.onConnect}} data-test-left />
+        </div>
+        <div style="width: 300px; height: 380px; float: left">
+          <Flow @nodes={{second.nodes}} @onConnect={{second.onConnect}} data-test-right />
+        </div>
+      </template>,
+    )
+    const left = FlowHarness.at(ember(), testId('left'))
+    const right = FlowHarness.at(ember(), testId('right'))
+    await left.state.should.equal('ready')
+    await right.state.should.equal('ready')
+    const source = await (await left.nodeWithId('a')).handleOf('source')
+    const target = await (await right.nodeWithId('b')).handleOf('target')
+    await source.dragTo(target)
+    await watch(ember(), () => [
+      ...first.connections,
+      ...second.connections,
+    ]).value.should.deep.equal([])
   })
 })
