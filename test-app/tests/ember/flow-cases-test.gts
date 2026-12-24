@@ -190,6 +190,25 @@ module('Ember | Flow cases', function (hooks) {
     await watch(ember(), app.selected).value.should.deep.equal([])
   })
 
+  test('Alt and a key stay with the browser', async function () {
+    const app = new App([box('a', 0, 0), box('b', 200, 0)])
+    const unused: string[] = []
+    const onKeyDown = (event: KeyboardEvent) => void unused.push(event.key)
+    await render(
+      <template>
+        <div style="width: 800px; height: 400px">
+          <Flow @nodes={{app.nodes}} @onKeyDown={{onKeyDown}} />
+        </div>
+      </template>,
+    )
+    const flow = new FlowHarness(ember())
+    await flow.state.should.equal('ready')
+    await flow.focusNode('a')
+    await flow.press('ArrowRight', { altKey: true })
+    await flow.focusedNodeId.should.equal('a')
+    await watch(ember(), () => unused).value.should.deep.equal(['ArrowRight'])
+  })
+
   test('a drop on a handle of another flow does not connect', async function () {
     const first = new App([box('a', 0, 0), box('b', 0, 300)])
     const second = new App([box('a', 0, 0), box('b', 0, 100)])

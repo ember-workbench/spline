@@ -141,7 +141,8 @@ export class FlowEditor<NodeType extends NodeBase, EdgeType extends EdgeBase> {
 
   /** Handles a key press on the pane. Returns true when the editor used it. */
   keyDown(event: KeyboardEvent): boolean {
-    if (inField(event.target)) return false
+    // Alt with a key is a shortcut of the browser (Alt+ArrowLeft goes back) or types a character.
+    if (event.altKey || inField(event.target)) return false
     const mod = event.ctrlKey || event.metaKey
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key
     const direction = ARROWS[event.key]
