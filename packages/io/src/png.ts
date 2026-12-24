@@ -28,14 +28,20 @@ export function svgSize(svg: string): { width: number; height: number } {
   const width = length(attribute(tag, 'width'))
   const height = length(attribute(tag, 'height'))
   if (width !== undefined && height !== undefined) return { width, height }
-  const box = attribute(tag, 'viewBox')
+  const size = viewBoxSize(attribute(tag, 'viewBox'))
+  if (!size)
+    throw new Error('exportPng: the SVG has no size (no width and height, and no viewBox).')
+  return size
+}
+
+/** The size of a `viewBox` (`x y width height`), when it has four numbers. */
+function viewBoxSize(value: string | undefined): { width: number; height: number } | undefined {
+  const box = value
     ?.trim()
     .split(/[\s,]+/)
     .map(Number)
-  if (box?.length === 4 && box.every(Number.isFinite)) {
-    return { width: box[2] ?? 0, height: box[3] ?? 0 }
-  }
-  throw new Error('exportPng: the SVG has no size (no width and height, and no viewBox).')
+  if (box?.length !== 4 || !box.every(Number.isFinite)) return undefined
+  return { width: box[2] ?? 0, height: box[3] ?? 0 }
 }
 
 function loadImage(url: string): Promise<HTMLImageElement> {

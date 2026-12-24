@@ -50,17 +50,24 @@ function flowType(shape: string | undefined): string {
   return shape === undefined || shape === 'square' ? 'rect' : shape
 }
 
-function fromFlowchart(model: FlowchartModel, maxNodes: number): ImportResult {
-  const groupIds = new Set(model.subgraphs.map(group => group.id))
-  checkNodes(groupIds.size + model.nodes.size, maxNodes)
-  // pele lists an inner subgraph before the outer one, so the first subgraph that lists a node
-  // is the innermost one.
+/**
+ * The subgraph of each node. pele lists an inner subgraph before the outer one, so the first
+ * subgraph that lists a node is the innermost one.
+ */
+function parentsOf(subgraphs: FlowchartModel['subgraphs']): Map<string, string> {
   const parentOf = new Map<string, string>()
-  for (const group of model.subgraphs) {
+  for (const group of subgraphs) {
     for (const member of group.nodes) {
       if (member !== group.id && !parentOf.has(member)) parentOf.set(member, group.id)
     }
   }
+  return parentOf
+}
+
+function fromFlowchart(model: FlowchartModel, maxNodes: number): ImportResult {
+  const groupIds = new Set(model.subgraphs.map(group => group.id))
+  checkNodes(groupIds.size + model.nodes.size, maxNodes)
+  const parentOf = parentsOf(model.subgraphs)
   const nodes: ImportedNode[] = []
   for (const group of model.subgraphs) {
     nodes.push(unplacedNode(group.id, 'group', group.title || group.id, parentOf.get(group.id)))
@@ -80,6 +87,7 @@ function fromFlowchart(model: FlowchartModel, maxNodes: number): ImportResult {
 
 type Statement = StateModel['rootDoc'][number]
 type StateStatement = Extract<Statement, { stmt: 'state' }>
+type RelationStatement = Extract<Statement, { stmt: 'relation' }>
 
 /** The node type of a state: `start` and `end` for `[*]`, `group` for a composite state. */
 function stateType(stmt: StateStatement): string {
@@ -131,32 +139,31 @@ function fromState(model: StateModel, maxNodes: number): ImportResult {
     checkNodes(nodes.length, maxNodes)
   }
 
+  const relate = (stmt: RelationStatement, parentId: string | undefined): void => {
+    const { state1, state2 } = stmt
+    add(state1, parentId)
+    add(state2, parentId)
+    edges.push(labelledEdge(nextId(state1.id, state2.id), state1.id, state2.id, stmt.description))
+  }
+
+  /** Reads a statement that is not a state. */
+  const read = (stmt: Exclude<Statement, StateStatement>, parentId: string | undefined): void => {
+    if (typeof stmt === 'string') return
+    if (stmt.stmt === 'relation') relate(stmt, parentId)
+    // Only the direction of the diagram counts, not the one of a composite state.
+    if (stmt.stmt === 'dir' && parentId === undefined) {
+      direction = directionOf(stmt.value) ?? direction
+    }
+  }
+
   const walk = (doc: Statement[], parentId: string | undefined): void => {
     for (const stmt of doc) {
-      if (typeof stmt === 'string') continue
-      switch (stmt.stmt) {
-        case 'state':
-          add(stmt, parentId)
-          if (stmt.doc) walk(stmt.doc, stmt.id)
-          break
-        case 'relation':
-          add(stmt.state1, parentId)
-          add(stmt.state2, parentId)
-          edges.push(
-            labelledEdge(
-              nextId(stmt.state1.id, stmt.state2.id),
-              stmt.state1.id,
-              stmt.state2.id,
-              stmt.description,
-            ),
-          )
-          break
-        case 'dir':
-          if (parentId === undefined) direction = directionOf(stmt.value) ?? direction
-          break
-        default:
-          break
+      if (typeof stmt === 'string' || stmt.stmt !== 'state') {
+        read(stmt, parentId)
+        continue
       }
+      add(stmt, parentId)
+      if (stmt.doc) walk(stmt.doc, stmt.id)
     }
   }
   walk(model.rootDoc, undefined)

@@ -6,6 +6,7 @@ import {
   recordAt,
   shapeError,
   stringAt,
+  type JsonRecord,
 } from './json'
 import { absolutePositions, sizeOf } from './geometry'
 import { checkNodes, limitsOf, parentsFirst, result } from './shared'
@@ -86,11 +87,8 @@ function sideAt(value: unknown, path: string): JsonCanvasSide | undefined {
   return isSide(value) ? value : shapeError(path, 'top, right, bottom or left')
 }
 
-function readNode(value: unknown, path: string): ImportedNode {
-  const node = recordAt(value, path)
-  const type = isNodeType(node.type)
-    ? node.type
-    : shapeError(`${path}.type`, 'text, file, link or group')
+/** The data of a node: the fields of its type, and its color. */
+function readData(node: JsonRecord, type: JsonCanvasNode['type'], path: string): ImportedNodeData {
   const data: ImportedNodeData = {}
   const keep = (key: string): string | undefined => {
     const field = optionalStringAt(node[key], `${path}.${key}`)
@@ -118,6 +116,15 @@ function readNode(value: unknown, path: string): ImportedNode {
       break
   }
   keep('color')
+  return data
+}
+
+function readNode(value: unknown, path: string): ImportedNode {
+  const node = recordAt(value, path)
+  const type = isNodeType(node.type)
+    ? node.type
+    : shapeError(`${path}.type`, 'text, file, link or group')
+  const data = readData(node, type, path)
   return {
     id: stringAt(node.id, `${path}.id`),
     type,
@@ -185,41 +192,52 @@ function stringField(data: ImportedNodeData | ImportedEdgeData | undefined, key:
   return typeof value === 'string' ? value : undefined
 }
 
+type CanvasField = Exclude<keyof JsonCanvasNode, 'id' | 'type' | 'x' | 'y' | 'width' | 'height'>
+
+/** The text fields of a node for its type. */
+function fieldsOf(
+  type: JsonCanvasNode['type'],
+  data: ImportedNodeData,
+): Partial<Pick<JsonCanvasNode, CanvasField>> {
+  const label = stringField(data, 'label') ?? ''
+  switch (type) {
+    case 'text':
+      return { text: stringField(data, 'text') ?? label }
+    case 'file':
+      return { file: stringField(data, 'file') ?? label, ...copyOf(data, ['subpath']) }
+    case 'link':
+      return { url: stringField(data, 'url') ?? label }
+    case 'group':
+      return { ...(label ? { label } : {}), ...copyOf(data, ['background', 'backgroundStyle']) }
+  }
+}
+
+/** The fields of `data` that have a text. */
+function copyOf<Key extends CanvasField>(
+  data: ImportedNodeData,
+  keys: readonly Key[],
+): Partial<Record<Key, string>> {
+  const out: Partial<Record<Key, string>> = {}
+  for (const key of keys) {
+    const value = stringField(data, key)
+    if (value !== undefined) out[key] = value
+  }
+  return out
+}
+
 function exportNode(node: ImportedNode, x: number, y: number): JsonCanvasNode {
   const { width, height } = sizeOf(node)
   const type = isNodeType(node.type) ? node.type : 'text'
-  const label = stringField(node.data, 'label') ?? ''
-  const out: JsonCanvasNode = {
+  return {
     id: node.id,
     type,
     x: Math.round(x),
     y: Math.round(y),
     width: Math.round(width),
     height: Math.round(height),
+    ...fieldsOf(type, node.data),
+    ...copyOf(node.data, ['color']),
   }
-  const copy = (key: 'subpath' | 'background' | 'backgroundStyle' | 'color'): void => {
-    const value = stringField(node.data, key)
-    if (value !== undefined) out[key] = value
-  }
-  switch (type) {
-    case 'text':
-      out.text = stringField(node.data, 'text') ?? label
-      break
-    case 'file':
-      out.file = stringField(node.data, 'file') ?? label
-      copy('subpath')
-      break
-    case 'link':
-      out.url = stringField(node.data, 'url') ?? label
-      break
-    case 'group':
-      if (label) out.label = label
-      copy('background')
-      copy('backgroundStyle')
-      break
-  }
-  copy('color')
-  return out
 }
 
 function exportEdge(edge: ImportedEdge): JsonCanvasEdge {

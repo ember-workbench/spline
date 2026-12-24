@@ -50,6 +50,12 @@ export function edgeIds(): (source: string, target: string) => string {
   }
 }
 
+/** The fields that have a value, in the same order. */
+export function defined<Fields extends object>(fields: Fields): Partial<Fields> {
+  const entries = Object.entries(fields).filter(([, value]) => value !== undefined)
+  return Object.fromEntries(entries) as Partial<Fields>
+}
+
 /** A node with no position in the file. */
 export function unplacedNode(
   id: string,

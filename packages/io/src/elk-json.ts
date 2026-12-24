@@ -9,7 +9,7 @@ import {
   stringAt,
   type JsonRecord,
 } from './json'
-import { checkNodes, limitsOf, parentsFirst, result } from './shared'
+import { checkNodes, defined, limitsOf, parentsFirst, result } from './shared'
 import type { Direction, ImportOptions, ImportResult, ImportedEdge, ImportedNode } from './types'
 
 /** A label of the ELK JSON format. */
@@ -113,6 +113,74 @@ function handleOf(portId: string, nodeId: string): string {
     : portId
 }
 
+/** A node of the JSON, with no children. */
+function readNode(record: JsonRecord, path: string, parentId: string | undefined): ImportedNode {
+  const id = stringAt(record.id, `${path}.id`)
+  const x = optionalNumberAt(record.x, `${path}.x`)
+  const y = optionalNumberAt(record.y, `${path}.y`)
+  const width = optionalNumberAt(record.width, `${path}.width`)
+  const height = optionalNumberAt(record.height, `${path}.height`)
+  const label = labelOf(record.labels, `${path}.labels`) ?? ''
+  const unplaced = x === undefined && y === undefined ? (true as const) : undefined
+  return {
+    id,
+    position: { x: x ?? 0, y: y ?? 0 },
+    ...defined({ width, height, parentId, unplaced }),
+    data: { label },
+  }
+}
+
+/** An edge of the JSON, with its path. */
+interface RawEdge {
+  edge: JsonRecord
+  path: string
+}
+
+/** The node and the handle of an edge end. */
+interface Endpoint {
+  node: string
+  handle?: string
+}
+
+/** The fields of an edge that all its pairs share. */
+interface EdgeFields {
+  sources: Endpoint[]
+  targets: Endpoint[]
+  id: string
+  label: string | undefined
+}
+
+/** Reads an edge. `endpoint` finds the node of an id; a primitive edge names its port apart. */
+function readEdge(
+  { edge, path }: RawEdge,
+  endpoint: (id: string, port: string | undefined) => Endpoint,
+): EdgeFields {
+  const id = stringAt(edge.id, `${path}.id`)
+  const sources = endsOf(edge, 'sources', 'source', path)
+  const targets = endsOf(edge, 'targets', 'target', path)
+  const label = labelOf(edge.labels, `${path}.labels`)
+  const sourcePort = optionalStringAt(edge.sourcePort, `${path}.sourcePort`)
+  const targetPort = optionalStringAt(edge.targetPort, `${path}.targetPort`)
+  return {
+    id,
+    sources: sources.map(source => endpoint(source, sourcePort)),
+    targets: targets.map(target => endpoint(target, targetPort)),
+    label,
+  }
+}
+
+/** One edge for each pair of a source and a target. */
+function pairsOf({ id, sources, targets, label }: EdgeFields): ImportedEdge[] {
+  const pairs = sources.flatMap(source => targets.map(target => ({ source, target })))
+  return pairs.map(({ source, target }, index) => ({
+    id: pairs.length === 1 ? id : `${id}-${index}`,
+    source: source.node,
+    target: target.node,
+    ...defined({ sourceHandle: source.handle, targetHandle: target.handle }),
+    ...(label === undefined ? {} : { data: { label } }),
+  }))
+}
+
 /**
  * Imports an ELK JSON graph, as a JSON string or as an object. The root is the graph: its
  * children are the top nodes.
@@ -137,7 +205,7 @@ export function importElkJson(input: string | ElkNode, options?: ImportOptions):
   const root = recordAt(readJson(input, maxBytes), 'the root')
   const nodes: ImportedNode[] = []
   const portOwner = new Map<string, string>()
-  const rawEdges: { edge: JsonRecord; path: string }[] = []
+  const rawEdges: RawEdge[] = []
 
   const readEdges = (owner: JsonRecord, path: string): void => {
     arrayAt(owner.edges, `${path}edges`).forEach((value, index) => {
@@ -146,72 +214,101 @@ export function importElkJson(input: string | ElkNode, options?: ImportOptions):
     })
   }
 
+  const readPorts = (record: JsonRecord, path: string, nodeId: string): void => {
+    arrayAt(record.ports, `${path}.ports`).forEach((port, index) => {
+      const portPath = `${path}.ports[${index}]`
+      portOwner.set(stringAt(recordAt(port, portPath).id, `${portPath}.id`), nodeId)
+    })
+  }
+
   const walk = (children: unknown, parentId: string | undefined, path: string): void => {
     arrayAt(children, path).forEach((value, index) => {
       const nodePath = `${path}[${index}]`
       const record = recordAt(value, nodePath)
-      const id = stringAt(record.id, `${nodePath}.id`)
-      const x = optionalNumberAt(record.x, `${nodePath}.x`)
-      const y = optionalNumberAt(record.y, `${nodePath}.y`)
-      const width = optionalNumberAt(record.width, `${nodePath}.width`)
-      const height = optionalNumberAt(record.height, `${nodePath}.height`)
-      const unplaced = x === undefined && y === undefined
-      nodes.push({
-        id,
-        position: { x: x ?? 0, y: y ?? 0 },
-        ...(width === undefined ? {} : { width }),
-        ...(height === undefined ? {} : { height }),
-        ...(parentId === undefined ? {} : { parentId }),
-        ...(unplaced ? { unplaced: true as const } : {}),
-        data: { label: labelOf(record.labels, `${nodePath}.labels`) ?? '' },
-      })
+      const node = readNode(record, nodePath, parentId)
+      nodes.push(node)
       checkNodes(nodes.length, maxNodes)
-      arrayAt(record.ports, `${nodePath}.ports`).forEach((port, portIndex) => {
-        const portPath = `${nodePath}.ports[${portIndex}]`
-        portOwner.set(stringAt(recordAt(port, portPath).id, `${portPath}.id`), id)
-      })
+      readPorts(record, nodePath, node.id)
       readEdges(record, `${nodePath}.`)
-      walk(record.children, id, `${nodePath}.children`)
+      walk(record.children, node.id, `${nodePath}.children`)
     })
   }
   readEdges(root, '')
   walk(root.children, undefined, 'children')
 
   const ids = new Set(nodes.map(node => node.id))
-  /** The node and the handle of an edge end. A primitive edge names its port apart. */
-  const endpoint = (id: string, port: string | undefined): { node: string; handle?: string } => {
+  const endpoint = (id: string, port: string | undefined): Endpoint => {
     if (port !== undefined) return { node: id, handle: handleOf(port, id) }
     const owner = ids.has(id) ? undefined : portOwner.get(id)
     return owner === undefined ? { node: id } : { node: owner, handle: handleOf(id, owner) }
   }
-
-  const edges: ImportedEdge[] = []
-  for (const { edge, path } of rawEdges) {
-    const id = stringAt(edge.id, `${path}.id`)
-    const sources = endsOf(edge, 'sources', 'source', path)
-    const targets = endsOf(edge, 'targets', 'target', path)
-    const label = labelOf(edge.labels, `${path}.labels`)
-    const sourcePort = optionalStringAt(edge.sourcePort, `${path}.sourcePort`)
-    const targetPort = optionalStringAt(edge.targetPort, `${path}.targetPort`)
-    const single = sources.length * targets.length === 1
-    let count = 0
-    for (const sourceId of sources) {
-      for (const targetId of targets) {
-        const source = endpoint(sourceId, sourcePort)
-        const target = endpoint(targetId, targetPort)
-        edges.push({
-          id: single ? id : `${id}-${count}`,
-          source: source.node,
-          target: target.node,
-          ...(source.handle === undefined ? {} : { sourceHandle: source.handle }),
-          ...(target.handle === undefined ? {} : { targetHandle: target.handle }),
-          ...(label === undefined ? {} : { data: { label } }),
-        })
-        count++
-      }
-    }
-  }
+  const edges = rawEdges.flatMap(raw => pairsOf(readEdge(raw, endpoint)))
   return result(nodes, edges, directionOf(root.layoutOptions))
+}
+
+/** The root of the graph, with no nodes. */
+const rootOf = (options: ElkExportOptions | undefined): ElkNode => ({
+  id: options?.rootId ?? 'root',
+  ...(options?.layoutOptions ? { layoutOptions: { ...options.layoutOptions } } : {}),
+  children: [],
+})
+
+/** A node of the graph, with no children, ports or edges. */
+function elkNodeOf(node: ImportedNode): ElkNode {
+  const width = node.width ?? node.measured?.width
+  const height = node.height ?? node.measured?.height
+  const label = node.data.label
+  return {
+    id: node.id,
+    x: node.position.x,
+    y: node.position.y,
+    ...defined({ width, height }),
+    ...(typeof label === 'string' && label !== '' ? { labels: [{ text: label }] } : {}),
+  }
+}
+
+/** The ids of the parents of each node, for the parents that are in the list. */
+class Parents {
+  readonly #byId: ReadonlyMap<string, ImportedNode>
+
+  constructor(nodes: readonly ImportedNode[]) {
+    this.#byId = new Map(nodes.map(node => [node.id, node]))
+  }
+
+  of(id: string): string | undefined {
+    const parentId = this.#byId.get(id)?.parentId
+    return parentId !== undefined && this.#byId.has(parentId) ? parentId : undefined
+  }
+
+  /** The parents of a node, from the nearest one up. A cycle stops at its start. */
+  allOf(id: string): string[] {
+    const out: string[] = []
+    const seen = new Set<string>([id])
+    for (let parent = this.of(id); parent !== undefined; parent = this.of(parent)) {
+      if (seen.has(parent)) break
+      seen.add(parent)
+      out.push(parent)
+    }
+    return out
+  }
+
+  /** The nearest node that is a parent of the two nodes. */
+  commonOf(a: string, b: string): string | undefined {
+    const parents = new Set(this.allOf(a))
+    return this.allOf(b).find(id => parents.has(id))
+  }
+}
+
+/** The id of an edge end: the node, or a port of the node. A new port goes in `owner`. */
+function portId(
+  owner: ElkNode | undefined,
+  nodeId: string,
+  handle: string | null | undefined,
+): string {
+  if (handle === undefined || handle === null) return nodeId
+  const id = `${nodeId}:${handle}`
+  if (owner && !owner.ports?.some(port => port.id === id)) (owner.ports ??= []).push({ id })
+  return id
 }
 
 /**
@@ -233,67 +330,26 @@ export function exportElkJson(
   edges: readonly ImportedEdge[],
   options?: ElkExportOptions,
 ): ElkNode {
-  const rootId = options?.rootId ?? 'root'
-  const root: ElkNode = {
-    id: rootId,
-    ...(options?.layoutOptions ? { layoutOptions: { ...options.layoutOptions } } : {}),
-    children: [],
-  }
-  const byId = new Map(nodes.map(node => [node.id, node]))
+  const root = rootOf(options)
+  const parents = new Parents(nodes)
   const elk = new Map<string, ElkNode>()
-  const parentOf = (id: string): string | undefined => {
-    const parentId = byId.get(id)?.parentId
-    return parentId !== undefined && byId.has(parentId) ? parentId : undefined
-  }
+  /** The node of an id. The root for no id, and for a parent that comes later (a cycle). */
+  const containerOf = (id: string | undefined): ElkNode =>
+    (id === undefined ? undefined : elk.get(id)) ?? root
 
   for (const node of parentsFirst(nodes)) {
-    const width = node.width ?? node.measured?.width
-    const height = node.height ?? node.measured?.height
-    const label = node.data.label
-    const out: ElkNode = {
-      id: node.id,
-      x: node.position.x,
-      y: node.position.y,
-      ...(width === undefined ? {} : { width }),
-      ...(height === undefined ? {} : { height }),
-      ...(typeof label === 'string' && label !== '' ? { labels: [{ text: label }] } : {}),
-    }
+    const out = elkNodeOf(node)
     elk.set(node.id, out)
-    const parentId = parentOf(node.id)
-    const container = parentId === undefined ? root : elk.get(parentId)
-    if (container) (container.children ??= []).push(out)
-    else (root.children ??= []).push(out)
+    const container = containerOf(parents.of(node.id))
+    ;(container.children ??= []).push(out)
   }
-
-  const portId = (nodeId: string, handle: string | null | undefined): string => {
-    if (handle === undefined || handle === null) return nodeId
-    const id = `${nodeId}:${handle}`
-    const owner = elk.get(nodeId)
-    if (owner && !owner.ports?.some(port => port.id === id)) (owner.ports ??= []).push({ id })
-    return id
-  }
-
-  /** The parents of a node, from the nearest one up. */
-  const ancestors = (id: string): string[] => {
-    const out: string[] = []
-    const seen = new Set<string>([id])
-    for (let parent = parentOf(id); parent !== undefined; parent = parentOf(parent)) {
-      if (seen.has(parent)) break
-      seen.add(parent)
-      out.push(parent)
-    }
-    return out
-  }
-
   for (const edge of edges) {
-    const sourceParents = new Set(ancestors(edge.source))
-    const common = ancestors(edge.target).find(id => sourceParents.has(id))
-    const container = (common === undefined ? undefined : elk.get(common)) ?? root
+    const container = containerOf(parents.commonOf(edge.source, edge.target))
     const label = edge.data?.label
     ;(container.edges ??= []).push({
       id: edge.id,
-      sources: [portId(edge.source, edge.sourceHandle)],
-      targets: [portId(edge.target, edge.targetHandle)],
+      sources: [portId(elk.get(edge.source), edge.source, edge.sourceHandle)],
+      targets: [portId(elk.get(edge.target), edge.target, edge.targetHandle)],
       ...(typeof label === 'string' ? { labels: [{ text: label }] } : {}),
     })
   }
