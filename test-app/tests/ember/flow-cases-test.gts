@@ -307,6 +307,31 @@ module('Ember | Flow cases', function (hooks) {
     await watch(ember(), () => app.calls).value.should.deep.equal([])
   })
 
+  test('the live region tells what a drag and a connection did', async function () {
+    const app = new App([box('a', 0, 0), box('b', 200, 100), box('c', 0, 200)])
+    await render(
+      <template>
+        <div style="width: 800px; height: 400px">
+          <Flow
+            @nodes={{app.nodes}}
+            @onNodesChange={{app.onNodesChange}}
+            @onConnect={{app.onConnect}}
+          />
+        </div>
+      </template>,
+    )
+    const flow = new FlowHarness(ember())
+    await flow.state.should.equal('ready')
+    await (await flow.nodeWithId('a')).dragBy(30, 10)
+    await flow.liveText.should.equal('a moved to 30, 10.')
+    await (await flow.nodeWithId('b')).click({ shiftKey: true })
+    await (await flow.nodeWithId('a')).dragBy(10, 0)
+    await flow.liveText.should.equal('2 nodes moved.')
+    const source = await (await flow.nodeWithId('a')).handleOf('source')
+    await source.dragTo(await (await flow.nodeWithId('c')).handleOf('target'))
+    await flow.liveText.should.equal('a connected to c.')
+  })
+
   test('a drop on a handle of another flow does not connect', async function () {
     const first = new App([box('a', 0, 0), box('b', 0, 300)])
     const second = new App([box('a', 0, 0), box('b', 0, 100)])

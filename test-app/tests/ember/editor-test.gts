@@ -184,6 +184,7 @@ module('Ember | Flow editor', function (hooks) {
       await flow.resizerNodeIds.should.deep.equal(['c'])
       await (await flow.nodeWithId('c')).resizeBy('bottom-right', 40, 20)
       await watch(ember(), () => app.size('c')).value.should.deep.equal({ width: 136, height: 52 })
+      await flow.liveText.should.equal('Task C resized to 136 by 52.')
       await flow.press('z', { ctrlKey: true })
       await watch(ember(), () => app.size('c')).value.should.deep.equal({ width: 96, height: 32 })
       // The static nodes still have no listener.

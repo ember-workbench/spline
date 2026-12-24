@@ -568,6 +568,8 @@ export default class Flow<
   #controllerHost(): PaneControllerHost<NodeType, EdgeType> {
     // The getters read the arguments of Flow on each gesture, so a change applies at once.
     const flow = this as Flow<NodeType, EdgeType>
+    // The changes of the gesture that ends. The state gets them with the next render.
+    let lastChanges: readonly NodeChange<NodeType>[] = []
     return {
       get state() {
         return flow.state
@@ -591,7 +593,10 @@ export default class Flow<
       get connectionRadius() {
         return flow.args.connectionRadius ?? 20
       },
-      onNodesChange: changes => flow.args.onNodesChange?.(changes),
+      onNodesChange: changes => {
+        lastChanges = changes
+        flow.args.onNodesChange?.(changes)
+      },
       onEdgesChange: changes => flow.args.onEdgesChange?.(changes),
       onConnect: connection => flow.args.onConnect?.(connection),
       onReconnect: (edge, connection) => flow.args.onReconnect?.(edge, connection),
@@ -610,24 +615,30 @@ export default class Flow<
         else flow.args.onAction?.(action, nodeId, event)
       },
       announce: (kind, ids) => {
-        const message = flow.#messageOf(kind, ids)
+        const message = flow.#messageOf(kind, ids, lastChanges)
         if (message !== null) flow.state.announce(message)
       },
     }
   }
 
-  /** The text of the live region for a gesture that changed the nodes `ids`, or null. */
-  #messageOf(kind: 'moved' | 'connected' | 'resized', ids: readonly string[]): string | null {
+  /** The text of the live region for a gesture that gave `changes` for the nodes `ids`, or null. */
+  #messageOf(
+    kind: 'moved' | 'connected' | 'resized',
+    ids: readonly string[],
+    changes: readonly NodeChange<NodeType>[],
+  ): string | null {
     const texts = this.#texts
     const label = (id: string) => this.editor.label(id)
     const [first, second] = ids
     if (kind === 'moved' && ids.length > 1) return texts.moveMany(ids.length)
     if (!first) return null
-    if (kind === 'connected' && second) return texts.connected(label(first), label(second))
-    const node = this.state.store.nodeLookup.get(first)
-    if (kind === 'moved') return node ? texts.moved(label(first), node.position) : null
-    const box = this.state.nodeBox(first)
-    return box ? texts.resized(label(first), box.width, box.height) : null
+    if (kind === 'connected') return second ? texts.connected(label(first), label(second)) : null
+    const type = kind === 'moved' ? 'position' : 'dimensions'
+    const change = changes.find(each => each.id === first && each.type === type)
+    if (change?.type === 'position' && change.position)
+      return texts.moved(label(first), change.position)
+    if (change?.type !== 'dimensions' || !change.dimensions) return null
+    return texts.resized(label(first), change.dimensions.width, change.dimensions.height)
   }
 
   /**
