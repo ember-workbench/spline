@@ -76,6 +76,8 @@ export interface FlowEditorHost<NodeType extends NodeBase, EdgeType extends Edge
   /** The label of a new group. */
   readonly groupLabel: string
   readonly editable: boolean
+  /** False: the keys select nothing (`@elementsSelectable`, or the lock of Controls). */
+  readonly selectable: boolean
   readonly gridStep: [number, number]
   emitNodes(changes: NodeChange<NodeType>[]): void
   emitEdges(changes: EdgeChange<EdgeType>[]): void
@@ -143,6 +145,7 @@ export class FlowEditor<NodeType extends NodeBase, EdgeType extends EdgeBase> {
     const mod = event.ctrlKey || event.metaKey
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key
     const direction = ARROWS[event.key]
+    const { selectable } = this.#host
     let used = true
     if (direction && event.shiftKey && !mod) this.moveSelection(direction)
     else if (direction && !mod) this.focusNext(direction)
@@ -152,12 +155,13 @@ export class FlowEditor<NodeType extends NodeBase, EdgeType extends EdgeBase> {
     else if (mod && key === 'c') this.copy()
     else if (mod && key === 'x') this.cut()
     else if (mod && key === 'v') this.paste()
-    else if (mod && key === 'a') this.selectAll()
+    else if (mod && key === 'a' && selectable) this.selectAll()
     else if (mod && key === 'g' && event.shiftKey) this.ungroupSelection()
     else if (mod && key === 'g') this.groupSelection()
     else if ((key === 'Delete' || key === 'Backspace') && !mod) this.deleteSelection()
-    else if (key === 'Escape') this.select(new Set())
-    else if ((key === 'Enter' || key === ' ') && !mod) this.selectFocused(event.shiftKey)
+    else if (key === 'Escape' && selectable) this.select(new Set())
+    else if ((key === 'Enter' || key === ' ') && !mod && selectable)
+      this.selectFocused(event.shiftKey)
     else used = false
     if (used) event.preventDefault()
     return used

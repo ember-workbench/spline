@@ -424,6 +424,9 @@ export default class Flow<
       get editable() {
         return !flow.state.locked && (flow.args.nodesDraggable ?? true)
       },
+      get selectable() {
+        return !flow.state.locked && (flow.args.elementsSelectable ?? true)
+      },
       get gridStep() {
         return flow.args.snapGrid ?? [10, 10]
       },

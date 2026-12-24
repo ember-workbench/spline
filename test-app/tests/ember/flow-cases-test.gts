@@ -38,6 +38,7 @@ class App {
   }
   onConnect = (connection: Connection) => void this.connections.push(connection)
   positions = () => Object.fromEntries(this.nodes.map(node => [node.id, node.position]))
+  selected = () => this.nodes.filter(node => node.selected).map(node => node.id)
 }
 
 /** Keeps the id of the next pointer that goes down, and moves that pointer later. */
@@ -165,6 +166,28 @@ module('Ember | Flow cases', function (hooks) {
       k: { x: 20, y: 60 },
       out: { x: 400, y: 300 },
     })
+  })
+
+  test('the keyboard selects nothing in a flow with no selection', async function () {
+    const app = new App([box('a', 0, 0), box('b', 200, 0)])
+    await render(
+      <template>
+        <div style="width: 800px; height: 400px">
+          <Flow
+            @nodes={{app.nodes}}
+            @elementsSelectable={{false}}
+            @onNodesChange={{app.onNodesChange}}
+          />
+        </div>
+      </template>,
+    )
+    const flow = new FlowHarness(ember())
+    await flow.state.should.equal('ready')
+    await flow.focusNode('a')
+    await flow.press('Enter')
+    await watch(ember(), app.selected).value.should.deep.equal([])
+    await flow.press('a', { ctrlKey: true })
+    await watch(ember(), app.selected).value.should.deep.equal([])
   })
 
   test('a drop on a handle of another flow does not connect', async function () {
