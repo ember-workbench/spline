@@ -25,7 +25,7 @@ import {
   type Rect,
   type XYPosition,
 } from '@spline-ts/core'
-import { outermost } from './ancestry.ts'
+import { ancestorIn, outermost } from './ancestry.ts'
 import type { FlowState } from './flow-state.ts'
 
 /** The options that the controller reads from the arguments of Flow, on each gesture. */
@@ -78,6 +78,13 @@ const HELPER_DISTANCE = 6
 
 type Kind = keyof typeof CLICK_DISTANCE
 
+/** A node in a group of a drag: it moves with the group, and its own position does not change. */
+interface Follower {
+  id: string
+  element: HTMLElement | null
+  absoluteStart: XYPosition
+}
+
 interface DragItem {
   id: string
   element: HTMLElement | null
@@ -88,6 +95,7 @@ interface DragItem {
   width: number
   height: number
   next: XYPosition
+  followers: Follower[]
 }
 
 interface ConnectFrom {
@@ -674,25 +682,41 @@ export class PaneController<NodeType extends NodeBase, EdgeType extends EdgeBase
       ids = [gesture.id]
       if (this.#host.elementsSelectable) this.#select(gesture.id, null, gesture.additive)
     }
-    const layer = this.#pane.querySelector('.spline-nodes')
     gesture.items = ids.flatMap(id => {
       const internal = lookup.get(id)
       const box = this.#state.nodeBox(id)
       if (!internal || !box) return []
-      const element =
-        layer?.querySelector<HTMLElement>(`:scope > [data-id="${CSS.escape(id)}"]`) ?? null
       return [
         {
           id,
-          element,
+          element: this.#nodeElement(id),
           start: { ...internal.position },
           absoluteStart: { ...internal.internals.positionAbsolute },
           width: box.width,
           height: box.height,
           next: { ...internal.position },
+          followers: [],
         },
       ]
     })
+    this.#addFollowers(gesture.items)
+  }
+
+  /** Gives each item the nodes in it, at any depth. A flow with no groups has none. */
+  #addFollowers(items: DragItem[]): void {
+    const lookup = this.#state.store.nodeLookup
+    const byId = new Map(items.map(item => [item.id, item]))
+    const ids = new Set(byId.keys())
+    for (const node of lookup.values()) {
+      if (!node.parentId || ids.has(node.id)) continue
+      const group = ancestorIn(node.id, ids, id => lookup.get(id)?.parentId)
+      if (group === undefined) continue
+      byId.get(group)?.followers.push({
+        id: node.id,
+        element: this.#nodeElement(node.id),
+        absoluteStart: { ...node.internals.positionAbsolute },
+      })
+    }
   }
 
   /** One frame of a drag: the transform of each node element, and the edges. No store write. */
@@ -718,8 +742,9 @@ export class PaneController<NodeType extends NodeBase, EdgeType extends EdgeBase
         height: first.height,
       }
       const others: Rect[] = []
+      const moved = new Set([first.id, ...first.followers.map(follower => follower.id)])
       for (const id of this.#state.nodeIds()) {
-        const box = id === first.id ? null : this.#state.nodeBox(id)
+        const box = moved.has(id) ? null : this.#state.nodeBox(id)
         if (box) others.push(box)
       }
       const lines = getHelperLines(moving, others, HELPER_DISTANCE / zoom)
@@ -734,12 +759,14 @@ export class PaneController<NodeType extends NodeBase, EdgeType extends EdgeBase
     const live = new Map<string, XYPosition>()
     for (const item of items) {
       item.next = this.#inParent(item, { x: item.start.x + delta.x, y: item.start.y + delta.y })
-      const absolute = {
-        x: item.absoluteStart.x + item.next.x - item.start.x,
-        y: item.absoluteStart.y + item.next.y - item.start.y,
+      for (const { id, element, absoluteStart } of [item, ...item.followers]) {
+        const absolute = {
+          x: absoluteStart.x + item.next.x - item.start.x,
+          y: absoluteStart.y + item.next.y - item.start.y,
+        }
+        if (element) element.style.transform = `translate(${absolute.x}px,${absolute.y}px)`
+        live.set(id, absolute)
       }
-      if (item.element) item.element.style.transform = `translate(${absolute.x}px,${absolute.y}px)`
-      live.set(item.id, absolute)
     }
     this.#state.setLivePositions(live)
   }
@@ -758,10 +785,10 @@ export class PaneController<NodeType extends NodeBase, EdgeType extends EdgeBase
 
   /** Puts the node elements back at the positions of the store. */
   #resetDrag(items: DragItem[]): void {
-    for (const item of items) {
-      const node = this.#state.store.nodeLookup.get(item.id)
-      const { x, y } = node?.internals.positionAbsolute ?? item.absoluteStart
-      if (item.element) item.element.style.transform = `translate(${x}px,${y}px)`
+    for (const { id, element, absoluteStart } of items.flatMap(item => [item, ...item.followers])) {
+      const node = this.#state.store.nodeLookup.get(id)
+      const { x, y } = node?.internals.positionAbsolute ?? absoluteStart
+      if (element) element.style.transform = `translate(${x}px,${y}px)`
     }
     this.#state.clearLivePositions()
     this.#state.setHelperLines(null)

@@ -132,6 +132,41 @@ module('Ember | Flow cases', function (hooks) {
     })
   })
 
+  test('the children of a group follow it during a drag, and Escape puts them back', async function () {
+    const app = new App([
+      box('g', 100, 40, { type: 'group', width: 200, height: 200 }),
+      box('k', 20, 60, { parentId: 'g' }),
+      box('out', 400, 300),
+    ])
+    app.edges = [{ id: 'k-out', source: 'k', target: 'out' }]
+    await render(
+      <template>
+        <div style="width: 800px; height: 400px">
+          <Flow @nodes={{app.nodes}} @edges={{app.edges}} @onNodesChange={{app.onNodesChange}} />
+        </div>
+      </template>,
+    )
+    const flow = new FlowHarness(ember())
+    await flow.state.should.equal('ready')
+    const group = await flow.nodeWithId('g')
+    const child = await flow.nodeWithId('k')
+    await child.position.should.deep.equal({ x: 120, y: 100 })
+    await group.dragBy(40, 20, { release: false })
+    await group.position.should.deep.equal({ x: 140, y: 60 })
+    await child.position.should.deep.equal({ x: 160, y: 120 })
+    await flow.edgeEnds('k-out').should.deep.equal({ source: 'k:source', target: 'out:target' })
+    await flow.press('Escape')
+    await child.position.should.deep.equal({ x: 120, y: 100 })
+    await flow.releasePointer()
+    await group.dragBy(40, 20)
+    await child.position.should.deep.equal({ x: 160, y: 120 })
+    await watch(ember(), app.positions).value.should.deep.equal({
+      g: { x: 140, y: 60 },
+      k: { x: 20, y: 60 },
+      out: { x: 400, y: 300 },
+    })
+  })
+
   test('a drop on a handle of another flow does not connect', async function () {
     const first = new App([box('a', 0, 0), box('b', 0, 300)])
     const second = new App([box('a', 0, 0), box('b', 0, 100)])
