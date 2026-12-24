@@ -18,21 +18,15 @@ export interface PriceData extends Record<string, unknown> {
 
 export type PriceNode = Node<PriceData, 'field' | 'calc'>
 
-const field = (id: string, label: string, value: number, format: Format, x: number, y: number) =>
-  ({ id, type: 'field', position: { x, y }, data: { label, value, format } }) satisfies PriceNode
+const field = (id: string, x: number, y: number, data: PriceData) =>
+  ({ id, type: 'field', position: { x, y }, data }) satisfies PriceNode
 
-const calc = (
-  id: string,
-  label: string,
-  op: 'multiply' | 'discount' | 'add',
-  x: number,
-  y: number,
-) =>
+const calc = (id: string, x: number, y: number, data: Pick<PriceData, 'label' | 'op'>) =>
   ({
     id,
     type: 'calc',
     position: { x, y },
-    data: { label, value: null, format: 'money', op },
+    data: { ...data, value: null, format: 'money' },
   }) satisfies PriceNode
 
 export const DISCOUNTS = [
@@ -49,16 +43,18 @@ export const DISCOUNTS = [
 export function initialNodes(): PriceNode[] {
   return propagate(
     [
-      field('quantity', 'Quantity', 3, 'count', 0, 0),
-      calc('subtotal', 'Subtotal', 'multiply', 280, 60),
-      field('price', 'Unit price', 12.5, 'money', 0, 130),
-      {
-        ...field('discount', 'Discount', 10, 'percent', 280, 230),
-        data: { label: 'Discount', value: 10, format: 'percent', options: DISCOUNTS },
-      },
-      calc('total', 'Total', 'discount', 560, 140),
-      field('shipping', 'Shipping', 4.5, 'money', 560, 290),
-      calc('grand', 'Grand total', 'add', 840, 200),
+      field('quantity', 0, 0, { label: 'Quantity', value: 3, format: 'count' }),
+      calc('subtotal', 280, 60, { label: 'Subtotal', op: 'multiply' }),
+      field('price', 0, 130, { label: 'Unit price', value: 12.5, format: 'money' }),
+      field('discount', 280, 230, {
+        label: 'Discount',
+        value: 10,
+        format: 'percent',
+        options: DISCOUNTS,
+      }),
+      calc('total', 560, 140, { label: 'Total', op: 'discount' }),
+      field('shipping', 560, 290, { label: 'Shipping', value: 4.5, format: 'money' }),
+      calc('grand', 840, 200, { label: 'Grand total', op: 'add' }),
     ],
     initialEdges(),
   )

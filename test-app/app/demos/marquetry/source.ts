@@ -30,6 +30,17 @@ export async function* recordedPatches(
   yield* items(stream.end())
 }
 
+type LiveEvent = ReturnType<typeof aiSdkEvents> extends AsyncIterator<infer Event> ? Event : never
+
+/** The item of an event of the model, or null for an event with no patch. An error throws. */
+function itemOf(event: LiveEvent): SourceItem | null {
+  if (event.type === 'error') throw new Error(event.message)
+  if (event.type === 'spec') return { type: 'patch', op: event.op }
+  if (event.type !== 'data' || event.name === 'spec') return null
+  const { reason } = (event.data ?? {}) as { reason?: unknown }
+  return { type: 'skipped', reason: typeof reason === 'string' ? reason : event.name }
+}
+
 export interface LiveOptions {
   /** The time for the first answer of the proxy, in milliseconds. */
   timeout: number
@@ -64,11 +75,7 @@ export async function* livePatches(
   for (;;) {
     const next = await withTimeout(events.next(), idle, 'model stream')
     if (next.done) return
-    const event = next.value
-    if (event.type === 'spec') yield { type: 'patch', op: event.op }
-    else if (event.type === 'data' && event.name !== 'spec') {
-      const data = event.data as { reason?: unknown } | null
-      yield { type: 'skipped', reason: typeof data?.reason === 'string' ? data.reason : event.name }
-    } else if (event.type === 'error') throw new Error(event.message)
+    const item = itemOf(next.value)
+    if (item) yield item
   }
 }

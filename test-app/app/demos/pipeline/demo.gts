@@ -9,6 +9,7 @@ import { fn } from '@ember/helper'
 import { Button, Textarea } from '@ember-joinery/ember'
 import { Flow, type Edge, type FlowApi, type Node } from '@spline-ts/ember'
 import { updateNodes, type NodeChange } from '@spline-ts/core'
+import type { LayoutResult } from '@spline-ts/layout'
 import './pipeline.css'
 
 const SOURCE = `flowchart LR
@@ -81,33 +82,42 @@ export default class PipelineDemo extends Component<PipelineSignature> {
       return
     }
     this.error = ''
+    const nodes = this.#stages(imported.nodes)
+    const result = await layout(nodes, imported.edges, {
+      engine: elk,
+      direction: this.direction,
+      spacing: { node: 30, layer: 60 },
+    })
+    await this.#show(
+      nodes,
+      imported.edges.map(edge => ({ ...edge, type: 'smoothstep' })),
+      result,
+    )
+  }
+
+  /** The imported nodes, with a size. A node that the flow has starts at its position. */
+  #stages(nodes: readonly Node[]): Node[] {
     const old = new Map(this.nodes.map(node => [node.id, node]))
-    const sized = imported.nodes.map(node => ({
+    return nodes.map(node => ({
       ...node,
       type: 'stage',
       width: 150,
       height: 44,
       position: old.get(node.id)?.position ?? node.position,
     }))
-    const result = await layout(sized, imported.edges, {
-      engine: elk,
-      direction: this.direction,
-      spacing: { node: 30, layer: 60 },
-    })
-    const edges = imported.edges.map(edge => ({ ...edge, type: 'smoothstep' }))
-    if (!this.ready || !this.#flow) {
-      this.nodes = sized.map(node => ({
-        ...node,
-        position: result.positions.get(node.id) ?? node.position,
-      }))
-      this.edges = edges
-      this.ready = true
-      return
-    }
-    this.nodes = sized
+  }
+
+  /** Shows the first layout at once. A later layout moves the nodes in an animation. */
+  async #show(nodes: Node[], edges: Edge[], result: LayoutResult): Promise<void> {
+    const isFirst = !this.ready || !this.#flow
+    this.nodes = isFirst
+      ? nodes.map(node => ({ ...node, position: result.positions.get(node.id) ?? node.position }))
+      : nodes
     this.edges = edges
-    await this.#flow.applyLayout(result)
-    await this.#flow.fitView({ duration: 300 })
+    this.ready = true
+    if (isFirst) return
+    await this.#flow?.applyLayout(result)
+    await this.#flow?.fitView({ duration: 300 })
   }
 
   isDirection = (direction: string) => this.direction === direction

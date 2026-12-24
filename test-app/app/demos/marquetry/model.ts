@@ -109,34 +109,43 @@ const record = (value: unknown): Record<string, unknown> | null =>
 
 const list = (value: unknown): unknown[] => (Array.isArray(value) ? (value as unknown[]) : [])
 
-/** The nodes and the edges of a spec. An item with a bad shape is not in the result. */
-export function flowOf(spec: Spec): {
+interface FlowSpec {
   nodes: { id: string; label: string; kind: StepKind }[]
   edges: { id: string; source: string; target: string }[]
-} {
-  const nodes: { id: string; label: string; kind: StepKind }[] = []
-  const ids = new Set<string>()
-  for (const item of list(spec.state['nodes'])) {
-    const value = record(item)
-    const id = value?.['id']
-    const label = value?.['label']
-    const kind = value?.['kind']
-    if (typeof id !== 'string' || ids.has(id) || typeof label !== 'string' || !isKind(kind))
-      continue
-    ids.add(id)
-    nodes.push({ id, label, kind })
+}
+
+/** A node of a spec, or null for a bad shape. */
+function nodeOf(item: unknown): FlowSpec['nodes'][number] | null {
+  const { id, label, kind } = record(item) ?? {}
+  if (typeof id !== 'string' || typeof label !== 'string' || !isKind(kind)) return null
+  return { id, label, kind }
+}
+
+/** An edge of a spec, or null for a bad shape. */
+function edgeOf(item: unknown): FlowSpec['edges'][number] | null {
+  const { id, source, target } = record(item) ?? {}
+  if (typeof source !== 'string' || typeof target !== 'string' || source === target) return null
+  return { id: typeof id === 'string' ? id : `${source}-${target}`, source, target }
+}
+
+/** The items with a good shape. The first item of an id wins. */
+function itemsOf<T extends { id: string }>(value: unknown, read: (item: unknown) => T | null): T[] {
+  const byId = new Map<string, T>()
+  for (const each of list(value)) {
+    const item = read(each)
+    if (item && !byId.has(item.id)) byId.set(item.id, item)
   }
-  const edges: { id: string; source: string; target: string }[] = []
-  for (const item of list(spec.state['edges'])) {
-    const value = record(item)
-    const source = value?.['source']
-    const target = value?.['target']
-    if (typeof source !== 'string' || typeof target !== 'string') continue
-    if (!ids.has(source) || !ids.has(target) || source === target) continue
-    const id = typeof value?.['id'] === 'string' ? value['id'] : `${source}-${target}`
-    if (edges.some(edge => edge.id === id)) continue
-    edges.push({ id, source, target })
-  }
+  return [...byId.values()]
+}
+
+/** The nodes and the edges of a spec. An item with a bad shape is not in the result. */
+export function flowOf(spec: Spec): FlowSpec {
+  const nodes = itemsOf(spec.state['nodes'], nodeOf)
+  const ids = new Set(nodes.map(node => node.id))
+  const edges = itemsOf(spec.state['edges'], item => {
+    const edge = edgeOf(item)
+    return edge && ids.has(edge.source) && ids.has(edge.target) ? edge : null
+  })
   return { nodes, edges }
 }
 
@@ -147,6 +156,34 @@ export interface LayeredOptions {
   layerGap?: number
   /** The space between two nodes of a layer, in flow units. Default 90. */
   nodeGap?: number
+}
+
+/** Moves the target of each edge to the layer after its source. False when nothing moves. */
+function pushTargets(
+  layer: Map<string, number>,
+  edges: readonly { source: string; target: string }[],
+  last: number,
+): boolean {
+  let changed = false
+  for (const { source, target } of edges) {
+    const from = layer.get(source)
+    const to = layer.get(target)
+    if (from === undefined || to === undefined || to > from || from >= last) continue
+    layer.set(target, from + 1)
+    changed = true
+  }
+  return changed
+}
+
+/** The layer of each node: the longest path to it. */
+function layersOf(
+  nodes: readonly { id: string }[],
+  edges: readonly { source: string; target: string }[],
+): Map<string, number> {
+  const layer = new Map(nodes.map(node => [node.id, 0]))
+  for (let pass = 0; pass < nodes.length; pass++)
+    if (!pushTargets(layer, edges, nodes.length - 1)) break
+  return layer
 }
 
 /**
@@ -162,23 +199,11 @@ export function layered(
 ): Map<string, XYPosition> {
   const layerGap = options.layerGap ?? 240
   const nodeGap = options.nodeGap ?? 90
-  const layer = new Map(nodes.map(node => [node.id, 0]))
-  for (let pass = 0; pass < nodes.length; pass++) {
-    let changed = false
-    for (const edge of edges) {
-      const from = layer.get(edge.source)
-      const to = layer.get(edge.target)
-      if (from === undefined || to === undefined || to > from) continue
-      if (from + 1 >= nodes.length) continue
-      layer.set(edge.target, from + 1)
-      changed = true
-    }
-    if (!changed) break
-  }
+  const layer = layersOf(nodes, edges)
   const columns = new Map<number, string[]>()
-  for (const node of nodes) {
-    const index = layer.get(node.id) ?? 0
-    columns.set(index, [...(columns.get(index) ?? []), node.id])
+  for (const { id } of nodes) {
+    const index = layer.get(id) ?? 0
+    columns.set(index, [...(columns.get(index) ?? []), id])
   }
   const positions = new Map<string, XYPosition>()
   const tallest = Math.max(0, ...[...columns.values()].map(ids => ids.length))
