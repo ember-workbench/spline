@@ -218,4 +218,40 @@ module('Charts | Scatter', function (hooks) {
     await scatter.label.should.equal('Two points: 1 points')
     await auditLightAndDark()
   })
+
+  test('the tooltip follows the pointer: no point near it and a drag both hide it', async function () {
+    const x = new Float32Array([200, 800])
+    const y = new Float32Array([200, 800])
+    await render(
+      <template>
+        <Surface>
+          <h2>Two points</h2>
+          <div style="width: 600px">
+            <Scatter
+              @x={{x}}
+              @y={{y}}
+              @label="Two points"
+              @xDomain={{DOMAIN}}
+              @yDomain={{DOMAIN}}
+            />
+          </div>
+        </Surface>
+      </template>,
+    )
+    const scatter = new ScatterHarness(ember())
+    await scatter.state.should.equal('ready')
+    await scatter.hoverValue(200, 200)
+    await scatter.tooltipText.should.equal('x: 200, y: 200')
+    await scatter.hoverValue(800, 800)
+    await scatter.tooltipText.should.equal('x: 800, y: 800')
+    // No point within 24 pixels.
+    await scatter.hoverValue(500, 500)
+    await scatter.tooltipText.should.equal(null)
+    await scatter.hoverValue(200, 200)
+    await scatter.drag({ x: 264, y: 142 }, 10, 0)
+    await scatter.tooltipText.should.equal(null)
+    // After the pan, the point is 10 pixels to the right.
+    await scatter.tooltipAt(200, 200).should.equal('x: 200, y: 200')
+    await auditLightAndDark()
+  })
 })
