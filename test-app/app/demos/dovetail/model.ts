@@ -322,6 +322,8 @@ export class Multiplayer {
   readonly room: string
   #destroyed = false
   #closeServer: (() => void) | null = null
+  /** The panes that are not closed: also the panes that connect. */
+  #open: FlowPane[] = []
 
   constructor(readonly options: MultiplayerOptions) {
     this.room = options.room ?? `flow:${randomId()}`
@@ -342,7 +344,7 @@ export class Multiplayer {
         this.mode = 'live'
         return
       } catch {
-        await Promise.all(panes.map(pane => pane.destroy()))
+        await this.#closePanes()
       }
     }
     if (this.#destroyed) return
@@ -365,6 +367,7 @@ export class Multiplayer {
     const ben = new FlowPane(BEN, transport, this.room)
     // Ana puts the first flow in the new room. Ben gets it through the server.
     ana.seed(seedNodes(), seedEdges())
+    this.#open.push(ana, ben)
     return [ana, ben]
   }
 
@@ -374,9 +377,13 @@ export class Multiplayer {
     await ben!.start()
   }
 
+  async #closePanes(): Promise<void> {
+    await Promise.all(this.#open.splice(0).map(pane => pane.destroy()))
+  }
+
   async destroy(): Promise<void> {
     this.#destroyed = true
-    await Promise.all(this.panes.map(pane => pane.destroy()))
+    await this.#closePanes()
     this.#closeServer?.()
   }
 }
