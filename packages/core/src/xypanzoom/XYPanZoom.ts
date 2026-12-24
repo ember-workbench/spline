@@ -9,6 +9,8 @@ import {
   type PanZoomTransformOptions,
   type PanZoomUpdateOptions,
   type PanZoomParams,
+  type D3SelectionInstance,
+  type D3ZoomHandler,
   type D3ZoomInstance,
   type PanZoomInstance,
 } from '../types'
@@ -77,18 +79,10 @@ function createExtentCache(domNode: Element, { width, height }: { width: number;
   return cache
 }
 
-export function XYPanZoom({
-  domNode,
-  minZoom,
-  maxZoom,
-  translateExtent,
-  viewport,
-  onPanZoom,
-  onPanZoomStart,
-  onPanZoomEnd,
-  onDraggingChange,
-}: PanZoomParams): PanZoomInstance {
-  const zoomPanValues: ZoomPanValues = {
+/** The zoom behaviour of a pane, with the values that its handlers share. */
+class PaneZoom {
+  readonly #params: PanZoomParams
+  readonly #zoomPanValues: ZoomPanValues = {
     isZoomingOrPanning: false,
     prevViewport: { x: 0, y: 0, zoom: 0 },
     mouseButton: 0,
@@ -97,115 +91,119 @@ export function XYPanZoom({
     isPanScrolling: false,
     pointerDrag: null,
   }
-  const bbox = domNode.getBoundingClientRect()
+  readonly #extentCache: ReturnType<typeof createExtentCache>
+  readonly #d3Zoom: D3ZoomInstance
+  readonly #d3Selection: D3SelectionInstance
+  readonly #wheelHandler: D3ZoomHandler
+  readonly #dblClickHandler: (this: Element, event: MouseEvent, d: unknown) => void
 
-  const extentCache = createExtentCache(domNode, bbox)
+  constructor(params: PanZoomParams) {
+    const { domNode, minZoom, maxZoom, translateExtent, viewport } = params
+    this.#params = params
+    const { width, height } = domNode.getBoundingClientRect()
+    this.#extentCache = createExtentCache(domNode, { width, height })
 
-  const d3ZoomInstance = zoom()
-    .extent(() => extentCache.extent)
-    .scaleExtent([minZoom, maxZoom])
-    .translateExtent(translateExtent)
-    // Spline (ADR-0001): listen for touch on each device. The default of d3-zoom listens only
-    // when the browser has touch points, so a browser with a touch screen that it does not
-    // report, and a test that sends touch events, got no pan and no pinch.
-    .touchable(() => true)
-  const d3Selection = select(domNode).call(d3ZoomInstance)
+    this.#d3Zoom = zoom()
+      .extent(() => this.#extentCache.extent)
+      .scaleExtent([minZoom, maxZoom])
+      .translateExtent(translateExtent)
+      // Spline (ADR-0001): listen for touch on each device. The default of d3-zoom listens only
+      // when the browser has touch points, so a browser with a touch screen that it does not
+      // report, and a test that sends touch events, got no pan and no pinch.
+      .touchable(() => true)
+    this.#d3Selection = select(domNode as Element).call(this.#d3Zoom)
 
-  void setViewportConstrained(
-    {
-      x: viewport.x,
-      y: viewport.y,
-      zoom: clamp(viewport.zoom, minZoom, maxZoom),
-    },
-    [
+    const { x, y } = viewport
+    const extent: CoordinateExtent = [
       [0, 0],
-      [bbox.width, bbox.height],
-    ],
-    translateExtent,
-  )
+      [width, height],
+    ]
+    void this.setViewportConstrained(
+      { x, y, zoom: clamp(viewport.zoom, minZoom, maxZoom) },
+      extent,
+      translateExtent,
+    )
 
-  const d3ZoomHandler = d3Selection.on('wheel.zoom')!
-  const d3DblClickZoomHandler = d3Selection.on('dblclick.zoom')!
-  d3ZoomInstance.wheelDelta(wheelDelta)
+    this.#wheelHandler = this.#d3Selection.on('wheel.zoom')!
+    this.#dblClickHandler = this.#d3Selection.on('dblclick.zoom')!
+    this.#d3Zoom.wheelDelta(wheelDelta)
+  }
 
   /** Runs a change of the zoom behaviour, with the interpolation and the transition of `options`. */
-  function run(
+  #run(
     options: PanZoomTransformOptions | undefined,
     change: (d3Zoom: D3ZoomInstance, target: ReturnType<typeof getD3Transition>) => void,
   ) {
     return new Promise<boolean>(resolve => {
       const interpolation = options?.interpolate === 'linear' ? interpolate : interpolateZoom
-      const d3Zoom = d3ZoomInstance.interpolate(interpolation)
-      change(d3Zoom, getD3Transition(d3Selection, options?.duration, options?.ease, resolve))
+      const d3Zoom = this.#d3Zoom.interpolate(interpolation)
+      const target = getD3Transition(this.#d3Selection, options?.duration, options?.ease, resolve)
+      change(d3Zoom, target)
     })
   }
 
-  async function setTransform(transform: ZoomTransform, options?: PanZoomTransformOptions) {
-    return run(options, (d3Zoom, target) => d3Zoom.transform(target, transform))
-  }
-
   /** The handler of the wheel: a pan with `panOnScroll`, or a zoom. */
-  function getWheelHandler(options: PanZoomUpdateOptions) {
+  #getWheelHandler(options: PanZoomUpdateOptions) {
+    const { onPanZoomStart, onPanZoom, onPanZoomEnd } = this.#params
     const isPanOnScroll =
       options.panOnScroll && !options.zoomActivationKeyPressed && !options.userSelectionActive
 
     return isPanOnScroll
       ? createPanOnScrollHandler({
           ...options,
-          zoomPanValues,
-          d3Selection,
-          d3Zoom: d3ZoomInstance,
+          zoomPanValues: this.#zoomPanValues,
+          d3Selection: this.#d3Selection,
+          d3Zoom: this.#d3Zoom,
           onPanZoomStart,
           onPanZoom,
           onPanZoomEnd,
         })
-      : createZoomOnScrollHandler({ ...options, d3ZoomHandler })
+      : createZoomOnScrollHandler({ ...options, d3ZoomHandler: this.#wheelHandler })
   }
 
   /** Sets the handlers of the start, the moves and the end of a pan or a zoom. */
-  function setGestureHandlers(options: PanZoomUpdateOptions, paneDragThreshold: number) {
-    const shared = { zoomPanValues, paneDragThreshold, onDraggingChange, onPanZoomStart }
+  #setGestureHandlers(options: PanZoomUpdateOptions, paneDragThreshold: number) {
+    const { onPanZoomStart, onPanZoom, onPanZoomEnd, onDraggingChange } = this.#params
+    const { panOnDrag, panOnScroll, onPaneContextMenu, onTransformChange } = options
+    const shared = {
+      zoomPanValues: this.#zoomPanValues,
+      d3Selection: this.#d3Selection,
+      paneDragThreshold,
+      onDraggingChange,
+      onPanZoomStart,
+    }
 
-    d3ZoomInstance.on('start', createPanZoomStartHandler(shared))
-    d3ZoomInstance.on(
-      'zoom',
-      createPanZoomHandler({
-        ...shared,
-        d3Selection,
-        onPanZoom,
-        onTransformChange: options.onTransformChange,
-      }),
-    )
-    d3ZoomInstance.on(
+    this.#d3Zoom.on('start', createPanZoomStartHandler(shared))
+    this.#d3Zoom.on('zoom', createPanZoomHandler({ ...shared, onPanZoom, onTransformChange }))
+    this.#d3Zoom.on(
       'end',
       createPanZoomEndHandler({
-        zoomPanValues,
-        panOnDrag: options.panOnDrag,
-        panOnScroll: options.panOnScroll,
-        onPaneContextMenu: options.onPaneContextMenu,
+        ...shared,
+        panOnDrag,
+        panOnScroll,
+        onPaneContextMenu,
         onPanZoomEnd,
-        onDraggingChange,
       }),
     )
   }
 
   // public functions
-  function update(options: PanZoomUpdateOptions) {
+  update = (options: PanZoomUpdateOptions) => {
     const { userSelectionActive, paneDragThreshold, zoomOnDoubleClick } = options
-    if (userSelectionActive && !zoomPanValues.isZoomingOrPanning) {
+    if (userSelectionActive && !this.#zoomPanValues.isZoomingOrPanning) {
       // pause zooming during a user selection
-      d3ZoomInstance.on('zoom', null)
+      this.#d3Zoom.on('zoom', null)
     }
 
     const dragThreshold =
       isNumeric(paneDragThreshold) && paneDragThreshold > 0 ? paneDragThreshold : 0
-    d3ZoomInstance.clickDistance(dragThreshold)
+    this.#d3Zoom.clickDistance(dragThreshold)
 
-    d3Selection.on('wheel.zoom', getWheelHandler(options), { passive: false })
-    setGestureHandlers(options, dragThreshold)
+    this.#d3Selection.on('wheel.zoom', this.#getWheelHandler(options), { passive: false })
+    this.#setGestureHandlers(options, dragThreshold)
 
     const { panActivationKeyPressed = false } = options
-    d3ZoomInstance.filter(createFilter({ ...options, panActivationKeyPressed }))
+    this.#d3Zoom.filter(createFilter({ ...options, panActivationKeyPressed }))
 
     /*
      * We cannot add zoomOnDoubleClick to the filter above because
@@ -213,86 +211,66 @@ export function XYPanZoom({
      * dblclick.zoom is fired on the selection directly
      */
     if (zoomOnDoubleClick) {
-      d3Selection.on('dblclick.zoom', d3DblClickZoomHandler)
+      this.#d3Selection.on('dblclick.zoom', this.#dblClickHandler)
     } else {
-      d3Selection.on('dblclick.zoom', null)
+      this.#d3Selection.on('dblclick.zoom', null)
     }
   }
 
-  function destroy() {
-    d3ZoomInstance.on('zoom', null)
-    extentCache.disconnect()
+  destroy = () => {
+    this.#d3Zoom.on('zoom', null)
+    this.#extentCache.disconnect()
   }
 
-  async function setViewportConstrained(
+  setViewport = async (viewport: Viewport, options?: PanZoomTransformOptions) => {
+    const transform = viewportToTransform(viewport)
+    return this.#run(options, (d3Zoom, target) => d3Zoom.transform(target, transform))
+  }
+
+  setViewportConstrained = async (
     viewport: Viewport,
     extent: CoordinateExtent,
     translateExtent: CoordinateExtent,
-  ): Promise<ZoomTransform | undefined> {
+  ): Promise<ZoomTransform | undefined> => {
     const nextTransform = viewportToTransform(viewport)
-    const contrainedTransform = d3ZoomInstance?.constrain()(nextTransform, extent, translateExtent)
+    const transform = this.#d3Zoom.constrain()(nextTransform, extent, translateExtent)
 
-    if (contrainedTransform) {
-      await setTransform(contrainedTransform)
+    if (transform) {
+      await this.#run(undefined, (d3Zoom, target) => d3Zoom.transform(target, transform))
     }
 
-    return contrainedTransform
+    return transform
   }
 
-  async function setViewport(viewport: Viewport, options?: PanZoomTransformOptions) {
+  syncViewport = (viewport: Viewport) => {
     const nextTransform = viewportToTransform(viewport)
+    const { x, y, k } = this.#d3Selection.property('__zoom') as ZoomTransform
 
-    return setTransform(nextTransform, options)
-  }
-
-  function syncViewport(viewport: Viewport) {
-    if (d3Selection) {
-      const nextTransform = viewportToTransform(viewport)
-      const currentTransform = d3Selection.property('__zoom') as ZoomTransform
-
-      if (
-        currentTransform.k !== viewport.zoom ||
-        currentTransform.x !== viewport.x ||
-        currentTransform.y !== viewport.y
-      ) {
-        d3ZoomInstance?.transform(d3Selection, nextTransform, null, { sync: true })
-      }
+    if (k !== viewport.zoom || x !== viewport.x || y !== viewport.y) {
+      this.#d3Zoom.transform(this.#d3Selection, nextTransform, null, { sync: true })
     }
   }
 
-  function getViewport(): Viewport {
-    const transform = d3Selection
-      ? zoomTransform(d3Selection.node() as Element)
-      : { x: 0, y: 0, k: 1 }
-    return { x: transform.x, y: transform.y, zoom: transform.k }
+  getViewport = (): Viewport => {
+    const { x, y, k } = zoomTransform(this.#d3Selection.node() as Element)
+    return { x, y, zoom: k }
   }
 
-  async function scaleTo(zoom: number, options?: PanZoomTransformOptions) {
-    return run(options, (d3Zoom, target) => d3Zoom.scaleTo(target, zoom))
+  scaleTo = async (zoom: number, options?: PanZoomTransformOptions) =>
+    this.#run(options, (d3Zoom, target) => d3Zoom.scaleTo(target, zoom))
+
+  scaleBy = async (factor: number, options?: PanZoomTransformOptions) =>
+    this.#run(options, (d3Zoom, target) => d3Zoom.scaleBy(target, factor))
+
+  setScaleExtent = (scaleExtent: [number, number]) => {
+    this.#d3Zoom.scaleExtent(scaleExtent)
   }
 
-  async function scaleBy(factor: number, options?: PanZoomTransformOptions) {
-    return run(options, (d3Zoom, target) => d3Zoom.scaleBy(target, factor))
+  setTranslateExtent = (translateExtent: CoordinateExtent) => {
+    this.#d3Zoom.translateExtent(translateExtent)
   }
+}
 
-  function setScaleExtent(scaleExtent: [number, number]) {
-    d3ZoomInstance?.scaleExtent(scaleExtent)
-  }
-
-  function setTranslateExtent(translateExtent: CoordinateExtent) {
-    d3ZoomInstance?.translateExtent(translateExtent)
-  }
-
-  return {
-    update,
-    destroy,
-    setViewport,
-    setViewportConstrained,
-    getViewport,
-    scaleTo,
-    scaleBy,
-    setScaleExtent,
-    setTranslateExtent,
-    syncViewport,
-  }
+export function XYPanZoom(params: PanZoomParams): PanZoomInstance {
+  return new PaneZoom({ ...params })
 }
