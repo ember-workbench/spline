@@ -76,6 +76,26 @@ describe('PointIndex', () => {
     }
   })
 
+  it('has the point on the limit of the distance, and the first one of two equal points', () => {
+    const index = new PointIndex(new Float32Array([5, 0, 5, 0, 20, 0]))
+    expect(index.nearest(0, 0, 5)).toBe(0)
+    expect(index.nearest(0, 0, 4.999)).toBe(-1)
+    expect(index.nearest(5, 0, 0)).toBe(0)
+  })
+
+  it('finds points on one line, and skips a last value with no y', () => {
+    const column = new PointIndex(new Float32Array([1, 0, 1, 10, 1, 20, 1, 30, 7]))
+    expect(column.size).toBe(4)
+    expect([0, 9, 21, 500].map(y => column.nearest(1, y))).toEqual([0, 1, 2, 3])
+    const row = new PointIndex(new Float32Array([0, 1, 10, 1, 20, 1, 30, 1]))
+    expect([0, 9, 21, 500].map(x => row.nearest(x, 1))).toEqual([0, 1, 2, 3])
+  })
+
+  it('gives -1 for a query that is not a number', () => {
+    const index = new PointIndex(new Float32Array([0, 0, 10, 10]))
+    expect(index.nearest(Number.NaN, 0)).toBe(-1)
+  })
+
   it('builds an index of 200,000 points and answers a query in much less than a frame', () => {
     const rand = random(42)
     const points = new Float32Array(200_000 * 2)
