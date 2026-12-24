@@ -241,25 +241,23 @@ export const reconnectEdge = <EdgeType extends EdgeBase>(
     return edges
   }
 
-  const foundEdge = edges.find(e => e.id === oldEdge.id) as EdgeType
-
-  if (!foundEdge) {
+  if (!edges.some(e => e.id === oldEdge.id)) {
     options.onError?.('007', errorMessages['error007'](oldEdgeId))
 
     return edges
   }
 
-  const edgeIdGenerator = options.getEdgeId || getEdgeId
-  const shouldReplaceId = options.shouldReplaceId ?? true
+  const { getEdgeId: edgeIdGenerator = getEdgeId, shouldReplaceId = true } = options
 
   // Remove old edge and create the new edge with parameters of old edge.
+  const { source, target, sourceHandle, targetHandle } = newConnection
   const edge = {
     ...rest,
     id: shouldReplaceId ? edgeIdGenerator(newConnection) : oldEdgeId,
-    source: newConnection.source,
-    target: newConnection.target,
-    sourceHandle: newConnection.sourceHandle,
-    targetHandle: newConnection.targetHandle,
+    source,
+    target,
+    sourceHandle,
+    targetHandle,
   } as EdgeType
 
   return edges.filter(e => e.id !== oldEdgeId).concat(edge)

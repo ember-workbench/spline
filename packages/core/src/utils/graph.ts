@@ -21,6 +21,7 @@ import {
   type FitViewParamsBase,
   type FitViewOptionsBase,
   type CoordinateExtent,
+  type Dimensions,
   type OnError,
   type OnBeforeDeleteBase,
   type NodeLookup,
@@ -294,9 +295,14 @@ export const getInternalNodesBounds = <NodeType extends InternalNodeBase | NodeD
   return hasVisibleNodes ? boxToRect(box) : { x: 0, y: 0, width: 0, height: 0 }
 }
 
-/** True for a node in the pane (with `partially`, for a part of it), or with no handle bounds. */
+const isCandidate = (
+  { hidden, selectable = true }: InternalNodeBase,
+  excludeNonSelectableNodes: boolean,
+) => !hidden && (selectable || !excludeNonSelectableNodes)
+
+/** True for a node in the pane (with `partially`, for a part of it), in a drag, or with no handle bounds. */
 function isNodeInside(node: InternalNodeBase, pane: Rect, partially: boolean): boolean {
-  if (!node.internals.handleBounds) {
+  if (node.dragging || !node.internals.handleBounds) {
     // Force the first render.
     return true
   }
@@ -337,13 +343,7 @@ export function getNodesInside<NodeType extends NodeBase = NodeBase>(
   const visibleNodes: InternalNodeBase<NodeType>[] = []
 
   for (const node of nodes.values()) {
-    const { selectable = true, hidden = false } = node
-
-    if ((excludeNonSelectableNodes && !selectable) || hidden) {
-      continue
-    }
-
-    if (node.dragging || isNodeInside(node, pane, partially)) {
+    if (isCandidate(node, excludeNonSelectableNodes) && isNodeInside(node, pane, partially)) {
       visibleNodes.push(node)
     }
   }
@@ -459,6 +459,34 @@ export async function fitViewport<
   })
 }
 
+const getParentNode = <NodeType extends NodeBase>(
+  { parentId }: InternalNodeBase<NodeType>,
+  nodeLookup: NodeLookup<InternalNodeBase<NodeType>>,
+) => (parentId ? nodeLookup.get(parentId) : undefined)
+
+/** The position of a node in its parent, at the origin of the node. */
+const getRelativePosition = (
+  { x, y }: XYPosition,
+  parentPosition: XYPosition,
+  { width = 0, height = 0 }: Partial<Dimensions>,
+  origin: NodeOrigin,
+): XYPosition => ({
+  x: x - parentPosition.x + width * origin[0],
+  y: y - parentPosition.y + height * origin[1],
+})
+
+const clampToExtent = (
+  position: XYPosition,
+  extent: CoordinateExtent | 'parent' | null | undefined,
+  dimensions: Partial<Dimensions>,
+) => (isCoordinateExtent(extent) ? clampPosition(position, extent, dimensions) : position)
+
+function warnNotMeasured({ measured }: InternalNodeBase, onError: OnError | undefined) {
+  if (measured.width === undefined || measured.height === undefined) {
+    onError?.('015', errorMessages['error015']())
+  }
+}
+
 /** The absolute extent of a node in its parent, or undefined when the parent does not give one. */
 function getAbsoluteExtent(
   { extent, expandParent }: InternalNodeBase,
@@ -522,27 +550,27 @@ export function calculateNodePosition<NodeType extends NodeBase>({
   onError?: OnError
 }): { position: XYPosition; positionAbsolute: XYPosition } {
   const node = nodeLookup.get(nodeId)!
-  const parentNode = node.parentId ? nodeLookup.get(node.parentId) : undefined
-  const { x: parentX, y: parentY } = parentNode?.internals.positionAbsolute ?? { x: 0, y: 0 }
+  const parentNode = getParentNode(node, nodeLookup)
+  const parentPosition = parentNode?.internals.positionAbsolute ?? { x: 0, y: 0 }
 
   const origin = node.origin ?? nodeOrigin
   const extent = getAbsoluteExtent(node, parentNode, onError) ?? (node.extent || nodeExtent)
+  const positionAbsolute = clampToExtent(nextPosition, extent, node.measured)
 
-  const positionAbsolute = isCoordinateExtent(extent)
-    ? clampPosition(nextPosition, extent, node.measured)
-    : nextPosition
+  warnNotMeasured(node, onError)
 
-  if (node.measured.width === undefined || node.measured.height === undefined) {
-    onError?.('015', errorMessages['error015']())
-  }
-
-  const { width = 0, height = 0 } = node.measured
   return {
-    position: {
-      x: positionAbsolute.x - parentX + width * origin[0],
-      y: positionAbsolute.y - parentY + height * origin[1],
-    },
+    position: getRelativePosition(positionAbsolute, parentPosition, node.measured, origin),
     positionAbsolute,
+  }
+}
+
+function addToList(lists: Map<string, string[]>, key: string, value: string) {
+  const list = lists.get(key)
+  if (list) {
+    list.push(value)
+  } else {
+    lists.set(key, [value])
   }
 }
 
@@ -554,19 +582,13 @@ function getRemovedNodeIds(
   const removed = new Set<string>()
   const children = new Map<string, string[]>()
 
-  for (const { id, parentId, deletable } of nodes) {
-    if (deletable === false) {
-      continue
-    }
-
+  for (const { id, parentId } of nodes.filter(node => node.deletable !== false)) {
     if (nodeIds.has(id)) {
       removed.add(id)
     }
 
     if (parentId) {
-      const siblings = children.get(parentId) ?? []
-      siblings.push(id)
-      children.set(parentId, siblings)
+      addToList(children, parentId, id)
     }
   }
 
@@ -604,6 +626,17 @@ function getRemovedEdges<EdgeType extends EdgeBase>(
   return Array.from(removed.values())
 }
 
+type Elements<NodeType, EdgeType> = { nodes: NodeType[]; edges: EdgeType[] }
+
+type ElementsToRemoveParams<NodeType extends NodeBase, EdgeType extends EdgeBase> = Elements<
+  NodeType,
+  EdgeType
+> & {
+  nodesToRemove: Partial<NodeType>[]
+  edgesToRemove: Partial<EdgeType>[]
+  onBeforeDelete?: OnBeforeDeleteBase<NodeType, EdgeType>
+}
+
 /**
  * Pass in nodes & edges to delete, get arrays of nodes and edges that actually can be deleted
  * @internal
@@ -623,16 +656,7 @@ export async function getElementsToRemove<
   nodes,
   edges,
   onBeforeDelete,
-}: {
-  nodesToRemove: Partial<NodeType>[]
-  edgesToRemove: Partial<EdgeType>[]
-  nodes: NodeType[]
-  edges: EdgeType[]
-  onBeforeDelete?: OnBeforeDeleteBase<NodeType, EdgeType>
-}): Promise<{
-  nodes: NodeType[]
-  edges: EdgeType[]
-}> {
+}: ElementsToRemoveParams<NodeType, EdgeType>): Promise<Elements<NodeType, EdgeType>> {
   const nodeIds = new Set(nodesToRemove.map(node => node.id))
   const edgeIds = new Set(edgesToRemove.map(edge => edge.id))
   const removedNodeIds = getRemovedNodeIds(nodes, nodeIds)

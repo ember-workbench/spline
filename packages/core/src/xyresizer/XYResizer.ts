@@ -263,16 +263,7 @@ class ResizeDrag {
 
     const lastValues = { ...this.#prevValues }
     const nodeOrigin = this.#node.origin ?? items.nodeOrigin
-    const nextValues = getDimensionsAfterResize(
-      this.#startValues,
-      this.#controlDirection,
-      pointerPosition,
-      this.#options.boundaries,
-      this.#options.keepAspectRatio,
-      nodeOrigin,
-      this.#nodeExtent,
-      this.#childExtent,
-    )
+    const nextValues = this.#getNextValues(pointerPosition, nodeOrigin)
 
     if (nextValues.width === lastValues.width && nextValues.height === lastValues.height) {
       return
@@ -280,11 +271,6 @@ class ResizeDrag {
 
     const undo = this.#getUndo(lastValues)
     const { change, childChanges } = this.#applyChange(nextValues, lastValues, nodeOrigin)
-
-    // Fix expandParent when resizing from top/left
-    if (this.#parentNode && this.#node.expandParent) {
-      this.#keepInParent(change, nodeOrigin)
-    }
 
     const { shouldResize, onResize } = this.#options
     const resizeValues = { ...this.#prevValues, direction: this.#getDirection(lastValues) }
@@ -303,6 +289,19 @@ class ResizeDrag {
     const { onResizeEnd } = this.#options
     onResizeEnd?.(event, { ...this.#prevValues })
     onEnd?.({ ...this.#prevValues })
+  }
+
+  #getNextValues(pointer: ReturnType<typeof getPointerPosition>, nodeOrigin: NodeOrigin) {
+    return getDimensionsAfterResize(
+      this.#startValues,
+      this.#controlDirection,
+      pointer,
+      this.#options.boundaries,
+      this.#options.keepAspectRatio,
+      nodeOrigin,
+      this.#nodeExtent,
+      this.#childExtent,
+    )
   }
 
   #getPointer(event: ResizeDragEvent, items: ReturnType<XYResizerParams['getStoreItems']>) {
@@ -338,7 +337,7 @@ class ResizeDrag {
     const isXChange = next.x !== last.x && next.width !== last.width
     const isYChange = next.y !== last.y && next.height !== last.height
 
-    if (isXChange || isYChange || nodeOrigin[0] === 1 || nodeOrigin[1] === 1) {
+    if (isXChange || isYChange || nodeOrigin.includes(1)) {
       change.x = isXChange ? next.x : last.x
       change.y = isYChange ? next.y : last.y
 
@@ -348,6 +347,11 @@ class ResizeDrag {
 
     Object.assign(change, getSizeChange(next, last, this.#options.resizeDirection))
     Object.assign(this.#prevValues, change)
+
+    // Fix expandParent when resizing from top/left
+    if (this.#parentNode && this.#node?.expandParent) {
+      this.#keepInParent(change, nodeOrigin)
+    }
 
     return { change, childChanges }
   }

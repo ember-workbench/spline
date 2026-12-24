@@ -164,12 +164,15 @@ export function cullEdges(
   for (const edge of edges) {
     const source = nodeLookup.get(edge.source)
     const target = nodeLookup.get(edge.target)
-    if (!source || !target || source.hidden || target.hidden) continue
-    if (!shapes.placeable(source) || !shapes.placeable(target)) continue
+    if (!source || !target || !canDraw(source, shapes) || !canDraw(target, shapes)) continue
     if (edgeMeets(source, target, view, shapes)) ids.push(edge.id)
   }
   return ids
 }
+
+/** True for a node with handles that is not hidden: an edge can go to it. */
+const canDraw = (node: InternalNodeBase, shapes: ShapeCache) =>
+  !node.hidden && shapes.placeable(node)
 
 /** True when the box around the two nodes of an edge meets `view`. */
 function edgeMeets(

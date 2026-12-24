@@ -139,13 +139,9 @@ export function createPanOnScrollHandler({
      * we can't use the start, zoom and end events from d3-zoom
      * because start and move gets called on every scroll event and not once at the beginning
      */
-    if (!zoomPanValues.isPanScrolling) {
-      zoomPanValues.isPanScrolling = true
-
-      onPanZoomStart?.(event, nextViewport)
-    } else {
-      onPanZoom?.(event, nextViewport)
-    }
+    const onScroll = zoomPanValues.isPanScrolling ? onPanZoom : onPanZoomStart
+    zoomPanValues.isPanScrolling = true
+    onScroll?.(event, nextViewport)
 
     zoomPanValues.panScrollTimeout = setTimeout(() => {
       onPanZoomEnd?.(event, nextViewport)
@@ -309,6 +305,18 @@ export function createPanZoomHandler({
   onPanZoomStart,
   onPanZoom,
 }: PanZoomParams) {
+  /** e.g. wheel zoom or setViewport while the pointer is pressed: accept it as the new resting transform */
+  function acceptTransform(
+    pointerDrag: PointerDrag,
+    sourceEvent: XYFlowSourceEvent | null,
+    transform: ZoomTransform,
+  ) {
+    pointerDrag.startTransform = transform
+    if (!sourceEvent?.internal) {
+      startMove(zoomPanValues, sourceEvent, onPanZoomStart)
+    }
+  }
+
   /** Follows the pointer. Returns false for a move below the threshold, which moves nothing. */
   function followPointer(
     pointerDrag: PointerDrag,
@@ -327,11 +335,7 @@ export function createPanZoomHandler({
     }
 
     if (!isMove) {
-      // e.g. wheel zoom or setViewport while the pointer is pressed: accept it as the new resting transform
-      pointerDrag.startTransform = transform
-      if (!sourceEvent?.internal) {
-        startMove(zoomPanValues, sourceEvent, onPanZoomStart)
-      }
+      acceptTransform(pointerDrag, sourceEvent, transform)
       return true
     }
 
@@ -348,6 +352,7 @@ export function createPanZoomHandler({
   return (event: D3ZoomEvent<HTMLDivElement, unknown>) => {
     const sourceEvent = event.sourceEvent as XYFlowSourceEvent | null
     const pointerDrag = zoomPanValues.pointerDrag
+    const isShown = () => !pointerDrag || pointerDrag.moveStarted
 
     if (pointerDrag && !followPointer(pointerDrag, sourceEvent, event.transform)) {
       return
@@ -357,7 +362,7 @@ export function createPanZoomHandler({
       onTransformChange([event.transform.x, event.transform.y, event.transform.k])
     }
 
-    if (onPanZoom && !sourceEvent?.internal && (!pointerDrag || pointerDrag.moveStarted)) {
+    if (!sourceEvent?.internal && isShown()) {
       onPanZoom?.(
         event.sourceEvent as MouseEvent | TouchEvent,
         transformToViewport(event.transform),
@@ -374,6 +379,12 @@ export function createPanZoomEndHandler({
   onPanZoomEnd,
   onPaneContextMenu,
 }: PanZoomEndParams) {
+  function emitContextMenu(sourceEvent: MouseEvent | null) {
+    if (sourceEvent && isRightClickPan(panOnDrag, zoomPanValues.mouseButton)) {
+      onPaneContextMenu?.(sourceEvent)
+    }
+  }
+
   return (event: D3ZoomEvent<HTMLDivElement, unknown>) => {
     const sourceEvent = event.sourceEvent as XYFlowSourceEvent | null
 
@@ -387,13 +398,8 @@ export function createPanZoomEndHandler({
     zoomPanValues.pointerDrag = null
 
     // with right-click panning the native contextmenu event is prevented by the pane, so we emit it here
-    if (
-      onPaneContextMenu &&
-      isRightClickPan(panOnDrag, zoomPanValues.mouseButton ?? 0) &&
-      !pointerDrag?.thresholdCrossed &&
-      event.sourceEvent
-    ) {
-      onPaneContextMenu(event.sourceEvent as MouseEvent)
+    if (!pointerDrag?.thresholdCrossed) {
+      emitContextMenu(event.sourceEvent as MouseEvent | null)
     }
 
     // nothing moved during the mouse or touch gesture, so this was a click or tap

@@ -43,6 +43,16 @@ const getAllHandles = ({ internals }: InternalNodeBase): HandleBounds[] => [
   ...(internals.handleBounds?.target ?? []),
 ]
 
+/** The handles of a node, at the absolute position of their center. */
+const getAbsoluteHandles = (node: InternalNodeBase): HandleBounds[] =>
+  getAllHandles(node).map(handle => ({
+    ...handle,
+    ...getHandlePosition(node, handle, handle.position, true),
+  }))
+
+const getDistance = (a: XYPosition, b: XYPosition) =>
+  Math.sqrt(Math.pow(a.x - b.x, 2) + Math.pow(a.y - b.y, 2))
+
 type HandleKey = { nodeId: string; type: HandleType; id?: string | null }
 
 const isSameHandle = (a: HandleKey, b: HandleKey) =>
@@ -54,39 +64,28 @@ export function getClosestHandle(
   nodeLookup: NodeLookup,
   fromHandle: HandleKey,
 ): HandleBounds | null {
-  let closestHandles: HandleBounds[] = []
-  let minDistance = Infinity
-
   const closeNodes = getNodesWithinDistance(
     position,
     nodeLookup,
     connectionRadius + ADDITIONAL_DISTANCE,
   )
 
-  for (const node of closeNodes) {
-    for (const handle of getAllHandles(node)) {
-      // if the handle is the same as the fromHandle we skip it
-      if (isSameHandle(fromHandle, handle)) {
-        continue
-      }
+  // if the handle is the same as the fromHandle we skip it
+  const candidates = closeNodes
+    .flatMap(node => getAbsoluteHandles(node))
+    .filter(handle => !isSameHandle(fromHandle, handle))
+    .map(handle => ({ handle, distance: getDistance(handle, position) }))
+    .filter(({ distance }) => distance <= connectionRadius)
 
-      // determine absolute position of the handle
-      const { x, y } = getHandlePosition(node, handle, handle.position, true)
-
-      const distance = Math.sqrt(Math.pow(x - position.x, 2) + Math.pow(y - position.y, 2))
-      if (distance > connectionRadius) {
-        continue
-      }
-
-      if (distance < minDistance) {
-        closestHandles = [{ ...handle, x, y }]
-        minDistance = distance
-      } else if (distance === minDistance) {
-        // when multiple handles are on the same distance we collect all of them
-        closestHandles.push({ ...handle, x, y })
-      }
-    }
+  let minDistance = Infinity
+  for (const { distance } of candidates) {
+    minDistance = Math.min(minDistance, distance)
   }
+
+  // when multiple handles are on the same distance we collect all of them
+  const closestHandles = candidates
+    .filter(({ distance }) => distance === minDistance)
+    .map(({ handle }) => handle)
 
   // when multiple handles overlay each other we prefer the opposite handle
   const oppositeHandleType = fromHandle.type === 'source' ? 'target' : 'source'
@@ -94,6 +93,10 @@ export function getClosestHandle(
     closestHandles.find(handle => handle.type === oppositeHandleType) ?? closestHandles[0] ?? null
   )
 }
+
+/** The handle of an id, or the first handle without an id. */
+const findHandle = (handles: HandleBounds[], id: string | null) =>
+  (id ? handles.find(handle => handle.id === id) : handles[0]) ?? null
 
 // skillsaw-exempt CQ-PARAM: an exported function of the port, with the parameters of upstream
 export function getHandle(
@@ -111,9 +114,9 @@ export function getHandle(
 
   const handles =
     connectionMode === ConnectionMode.Strict
-      ? node.internals.handleBounds?.[handleType]
+      ? (node.internals.handleBounds?.[handleType] ?? [])
       : getAllHandles(node)
-  const handle = (handleId ? handles?.find(h => h.id === handleId) : handles?.[0]) ?? null
+  const handle = findHandle(handles, handleId)
 
   return handle && withAbsolutePosition
     ? { ...handle, ...getHandlePosition(node, handle, handle.position, true) }

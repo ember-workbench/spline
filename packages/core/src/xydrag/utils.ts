@@ -97,6 +97,13 @@ export function getDragItems<NodeType extends NodeBase>(
   return dragItems
 }
 
+type EventHandlerParams<NodeType extends NodeBase> = {
+  nodeId?: string
+  dragItems: Map<string, NodeDragItem>
+  nodeLookup: Map<string, InternalNodeBase<NodeType>>
+  dragging?: boolean
+}
+
 /*
  * returns two params:
  * 1. the dragged node (or the first of the list, if we are dragging a node selection)
@@ -107,42 +114,25 @@ export function getEventHandlerParams<NodeType extends NodeBase>({
   dragItems,
   nodeLookup,
   dragging = true,
-}: {
-  nodeId?: string
-  dragItems: Map<string, NodeDragItem>
-  nodeLookup: Map<string, InternalNodeBase<NodeType>>
-  dragging?: boolean
-}): [NodeType, NodeType[]] {
+}: EventHandlerParams<NodeType>): [NodeType, NodeType[]] {
   const nodesFromDragItems: NodeType[] = []
 
-  for (const [id, dragItem] of dragItems) {
+  for (const [id, { position }] of dragItems) {
     const node = nodeLookup.get(id)?.internals.userNode
 
     if (node) {
-      nodesFromDragItems.push({
-        ...node,
-        position: dragItem.position,
-        dragging,
-      })
+      nodesFromDragItems.push({ ...node, position, dragging })
     }
   }
 
-  if (!nodeId) {
+  const node = nodeId ? nodeLookup.get(nodeId)?.internals.userNode : undefined
+
+  if (!nodeId || !node) {
     return [nodesFromDragItems[0], nodesFromDragItems]
   }
 
-  const node = nodeLookup.get(nodeId)?.internals.userNode
-
-  return [
-    !node
-      ? nodesFromDragItems[0]
-      : {
-          ...node,
-          position: dragItems.get(nodeId)?.position || node.position,
-          dragging,
-        },
-    nodesFromDragItems,
-  ]
+  const position = dragItems.get(nodeId)?.position || node.position
+  return [{ ...node, position, dragging }, nodesFromDragItems]
 }
 
 /**

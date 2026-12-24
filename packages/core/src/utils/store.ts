@@ -106,19 +106,11 @@ export function parseHandles(
   const target: HandleBounds[] = []
 
   for (const handle of userNode.handles) {
-    const handleBounds = {
-      id: handle.id,
-      width: handle.width ?? 1,
-      height: handle.height ?? 1,
-      nodeId: userNode.id,
-      x: handle.x,
-      y: handle.y,
-      position: handle.position,
-      type: handle.type,
-    }
-    if (handle.type === 'source') {
+    const { id, x, y, width = 1, height = 1, position, type } = handle
+    const handleBounds = { id, width, height, nodeId: userNode.id, x, y, position, type }
+    if (type === 'source') {
       source.push(handleBounds)
-    } else if (handle.type === 'target') {
+    } else if (type === 'target') {
       target.push(handleBounds)
     }
   }
@@ -219,6 +211,25 @@ function warnMissingParents(deferredChildNodes: ReadonlyMap<string, InternalNode
   }
 }
 
+/** Writes a node to the lookup. A node that the call already wrote keeps its object. */
+function createNodeWriter<NodeType extends NodeBase>(
+  nodeLookup: NodeLookup<InternalNodeBase<NodeType>>,
+  updatedNodes: Set<string>,
+) {
+  return (node: InternalNodeBase<NodeType>) => {
+    if (!updatedNodes.has(node.id)) {
+      updatedNodes.add(node.id)
+      nodeLookup.set(node.id, node)
+      return
+    }
+
+    const internalNode = nodeLookup.get(node.id)
+    if (internalNode) {
+      Object.assign(internalNode, node)
+    }
+  }
+}
+
 export function adoptUserNodes<NodeType extends NodeBase>(
   nodes: NodeType[],
   nodeLookup: NodeLookup<InternalNodeBase<NodeType>>,
@@ -226,55 +237,42 @@ export function adoptUserNodes<NodeType extends NodeBase>(
   options: UpdateNodesOptions<NodeType> = {},
 ): AdoptUserNodesReturn {
   const _options = mergeObjects(adoptUserNodesDefaultOptions, options)
-  const rootParentIndex = { i: 0 }
   const tmpLookup = new Map(nodeLookup)
   const hasSubflows = hasParentIds(nodes, options)
   const selectedNodeZ = getSelectedNodeZ(_options)
-  // We track the nodes that already have been processed (relevant for subflows)
-  const processedNodes = new Set<string>()
-  // Deferred child nodes are grouped by the parent id they are waiting for
-  const deferredChildNodes = new Map<string, InternalNodeBase<NodeType>[]>()
+  const updatedNodes = new Set<string>()
+  const subflowContext: SubflowContext<NodeType> = {
+    nodeLookup,
+    parentLookup,
+    options,
+    rootParentIndex: { i: 0 },
+    // We track the nodes that already have been processed (relevant for subflows)
+    processedNodes: new Set(),
+    // Deferred child nodes are grouped by the parent id they are waiting for
+    deferredChildNodes: new Map(),
+    updateNode: createNodeWriter(nodeLookup, updatedNodes),
+  }
   let nodesInitialized = nodes.length > 0
   let hasSelectedNodes = false
-  const updatedNodes = new Set<string>()
-  function updateNode(node: InternalNodeBase<NodeType>) {
-    if (updatedNodes.has(node.id)) {
-      const internalNode = nodeLookup.get(node.id)
-      if (internalNode) {
-        Object.assign(internalNode, node)
-      }
-    } else {
-      updatedNodes.add(node.id)
-      nodeLookup.set(node.id, node)
-    }
-  }
 
   nodeLookup.clear()
   parentLookup.clear()
 
-  const subflowContext = {
-    nodeLookup,
-    parentLookup,
-    options,
-    rootParentIndex,
-    processedNodes,
-    deferredChildNodes,
-    updateNode,
+  /** The internal node of a user node, in the lookup. */
+  function adoptNode(userNode: NodeType): InternalNodeBase<NodeType> {
+    const previous = tmpLookup.get(userNode.id)
+    if (previous && _options.checkEquality && userNode === previous.internals.userNode) {
+      nodeLookup.set(userNode.id, previous)
+      return previous
+    }
+
+    const internalNode = toInternalNode(userNode, previous, _options, selectedNodeZ)
+    subflowContext.updateNode(internalNode)
+    return internalNode
   }
 
   for (const userNode of nodes) {
-    const previous = tmpLookup.get(userNode.id)
-    const isUnchanged = _options.checkEquality && userNode === previous?.internals.userNode
-    const internalNode =
-      previous && isUnchanged
-        ? previous
-        : toInternalNode(userNode, previous, _options, selectedNodeZ)
-
-    if (isUnchanged) {
-      nodeLookup.set(userNode.id, internalNode)
-    } else {
-      updateNode(internalNode)
-    }
+    const internalNode = adoptNode(userNode)
 
     if (!internalNode.hidden && !isMeasured(internalNode)) {
       nodesInitialized = false
@@ -287,20 +285,29 @@ export function adoptUserNodes<NodeType extends NodeBase>(
     hasSelectedNodes ||= userNode.selected ?? false
   }
 
+  finishAdoption(tmpLookup, subflowContext, updatedNodes)
+
+  return { nodesInitialized, hasSelectedNodes, updatedNodes }
+}
+
+/** Marks the removed nodes as updated, and warns for each child with no parent. */
+function finishAdoption<NodeType extends NodeBase>(
+  previousNodes: ReadonlyMap<string, InternalNodeBase<NodeType>>,
+  context: SubflowContext<NodeType>,
+  updatedNodes: Set<string>,
+) {
   if (isDevelopment()) {
-    warnMissingParents(deferredChildNodes)
+    warnMissingParents(context.deferredChildNodes)
   }
 
-  for (const id of tmpLookup.keys()) {
-    const node = nodeLookup.get(id)
+  for (const id of previousNodes.keys()) {
+    const node = context.nodeLookup.get(id)
     if (!node) {
       updatedNodes.add(id)
     } else {
-      resetChildlessParent(node, subflowContext)
+      resetChildlessParent(node, context)
     }
   }
-
-  return { nodesInitialized, hasSelectedNodes, updatedNodes }
 }
 
 function resolveSubflowsForNode<NodeType extends NodeBase>(
@@ -582,6 +589,12 @@ export function handleExpandParent(
 const getDistanceBefore = (from: number, to: number) =>
   to < from ? Math.round(Math.abs(from - to)) : 0
 
+/** The change of a size for the origin of a parent that moves by `change`. */
+const getOriginChange = (change: number, sizeChange: number, origin: number) =>
+  change ? origin * change - sizeChange : 0
+
+const isLarger = (a: Dimensions, b: Dimensions) => b.width < a.width || b.height < a.height
+
 /** What a parent node needs to expand to `expandedRect`: another position, another size, or no change. */
 function getExpansion(parent: InternalNodeBase, expandedRect: Rect, origin: NodeOrigin) {
   // determine the position & dimensions of the parent
@@ -599,27 +612,28 @@ function getExpansion(parent: InternalNodeBase, expandedRect: Rect, origin: Node
   const widthChange = (width - dimensions.width) * origin[0]
   const heightChange = (height - dimensions.height) * origin[1]
 
-  const isLarger = dimensions.width < expandedRect.width || dimensions.height < expandedRect.height
-
   const position = {
     x: parent.position.x - xChange + widthChange,
     y: parent.position.y - yChange + heightChange,
   }
   const newDimensions = {
-    width: width + (xChange ? origin[0] * xChange - widthChange : 0),
-    height: height + (yChange ? origin[1] * yChange - heightChange : 0),
+    width: width + getOriginChange(xChange, widthChange, origin[0]),
+    height: height + getOriginChange(yChange, heightChange, origin[1]),
   }
 
   return {
     xChange,
     yChange,
     position: isMoved || widthChange || heightChange ? position : null,
-    dimensions: isMoved || isLarger ? newDimensions : null,
+    dimensions: isMoved || isLarger(expandedRect, dimensions) ? newDimensions : null,
   }
 }
 
 const hasSameSize = (a: InternalNodeBase, b: InternalNodeBase) =>
   a.measured.width === b.measured.width && a.measured.height === b.measured.height
+
+const needsMeasure = (node: InternalNodeBase, next: InternalNodeBase) =>
+  !node.internals.handleBounds || !hasSameSize(node, next)
 
 /** The node with the size and the handles of its element, or null when nothing changed. A hidden node loses its handles. */
 function measureNode<NodeType extends InternalNodeBase>(
@@ -635,9 +649,7 @@ function measureNode<NodeType extends InternalNodeBase>(
   const { nodeElement } = update
   const measuredNode = { ...node, measured: getDimensions(nodeElement) }
   const { width, height } = measuredNode.measured
-  const needsUpdate =
-    !hasSameSize(node, measuredNode) || !node.internals.handleBounds || update.force
-  if (!width || !height || !needsUpdate) {
+  if (!width || !height || !(update.force || needsMeasure(node, measuredNode))) {
     return null
   }
 
@@ -656,6 +668,39 @@ function measureNode<NodeType extends InternalNodeBase>(
     },
   }
 }
+
+/** The nodes that a measure of their elements changes, before (`node`) and after (`next`). */
+function measureNodes<NodeType extends InternalNodeBase>(
+  updates: Map<string, InternalNodeUpdate>,
+  nodeLookup: NodeLookup<NodeType>,
+  zoom: number,
+  options: { nodeOrigin?: NodeOrigin; nodeExtent?: CoordinateExtent },
+): { node: NodeType; next: NodeType }[] {
+  return [...updates.values()].flatMap(update => {
+    const node = nodeLookup.get(update.id)
+    const next = node && measureNode(node, update, zoom, options)
+    return next ? [{ node, next }] : []
+  })
+}
+
+type UpdatedInternals = {
+  changes: (DimensionChange | PositionChange)[]
+  updatedInternals: boolean
+  updatedNodes: Set<string>
+}
+
+/** The resized nodes that can expand their parent, with their new box. */
+const getExpandChildren = (
+  resized: { node: InternalNodeBase }[],
+  nodeLookup: NodeLookup,
+  nodeOrigin?: NodeOrigin,
+): ParentExpandChild[] =>
+  resized
+    .filter(({ node }) => node.expandParent && node.parentId)
+    .map(({ node }) => {
+      const { id, parentId } = nodeLookup.get(node.id)!
+      return { id, parentId: parentId!, rect: nodeToRect(nodeLookup.get(id)!, nodeOrigin) }
+    })
 
 /** Updates the position and the zIndex of each child node of the parentLookup. */
 function updateAllChildNodes<NodeType extends NodeBase>(context: ChildNodeContext<NodeType>) {
@@ -678,51 +723,23 @@ export function updateNodeInternals<NodeType extends InternalNodeBase>(
   nodeOrigin?: NodeOrigin,
   nodeExtent?: CoordinateExtent,
   zIndexMode?: ZIndexMode,
-): {
-  changes: (DimensionChange | PositionChange)[]
-  updatedInternals: boolean
-  updatedNodes: Set<string>
-} {
+): UpdatedInternals {
   const updatedNodes = new Set<string>()
+  const viewportNode = domNode?.querySelector('.xyflow__viewport')
+
+  if (!viewportNode) {
+    return { changes: [], updatedInternals: false, updatedNodes }
+  }
+
   const updateNode = (node: NodeType) => {
     nodeLookup.set(node.id, node)
     updatedNodes.add(node.id)
   }
-  const viewportNode = domNode?.querySelector('.xyflow__viewport')
-  let updatedInternals = false
-
-  if (!viewportNode) {
-    return { changes: [], updatedInternals, updatedNodes }
-  }
-
-  const changes: (DimensionChange | PositionChange)[] = []
   const style = window.getComputedStyle(viewportNode)
   const { m22: zoom } = new window.DOMMatrixReadOnly(style.transform)
-  // in this array we collect nodes, that might trigger changes (like expanding parent)
-  const expandParentIds: string[] = []
-
-  for (const update of updates.values()) {
-    const node = nodeLookup.get(update.id)
-    if (!node) {
-      continue
-    }
-
-    const measured = measureNode(node, update, zoom, { nodeOrigin, nodeExtent })
-    if (!measured) {
-      continue
-    }
-
-    updateNode(measured)
-    updatedInternals = true
-
-    if (!node.hidden && !hasSameSize(node, measured)) {
-      changes.push(dimensionChange(node.id, measured.measured as Dimensions))
-
-      if (node.expandParent && node.parentId) {
-        expandParentIds.push(node.id)
-      }
-    }
-  }
+  const measured = measureNodes(updates, nodeLookup, zoom, { nodeOrigin, nodeExtent })
+  measured.forEach(({ next }) => updateNode(next))
+  const updatedInternals = measured.length > 0
 
   if (updatedInternals) {
     const context: ChildNodeContext<NodeBase> = {
@@ -734,15 +751,25 @@ export function updateNodeInternals<NodeType extends InternalNodeBase>(
     updateAllChildNodes(context)
   }
 
-  if (expandParentIds.length > 0) {
-    const children: ParentExpandChild[] = expandParentIds.map(id => {
-      const node = nodeLookup.get(id)!
-      return { id, parentId: node.parentId!, rect: nodeToRect(node, nodeOrigin) }
-    })
+  const resized = measured.filter(({ node, next }) => !node.hidden && !hasSameSize(node, next))
+  const changes: (DimensionChange | PositionChange)[] = resized.map(({ node, next }) =>
+    dimensionChange(node.id, next.measured as Dimensions),
+  )
+  const children = getExpandChildren(resized, nodeLookup, nodeOrigin)
+  if (children.length > 0) {
     changes.push(...handleExpandParent(children, nodeLookup, parentLookup, nodeOrigin))
   }
 
   return { changes, updatedInternals, updatedNodes }
+}
+
+type PanByParams = {
+  delta: XYPosition
+  panZoom: PanZoomInstance | null
+  transform: Transform
+  translateExtent: CoordinateExtent
+  width: number
+  height: number
 }
 
 export async function panBy({
@@ -752,14 +779,7 @@ export async function panBy({
   translateExtent,
   width,
   height,
-}: {
-  delta: XYPosition
-  panZoom: PanZoomInstance | null
-  transform: Transform
-  translateExtent: CoordinateExtent
-  width: number
-  height: number
-}): Promise<boolean> {
+}: PanByParams): Promise<boolean> {
   if (!panZoom || (!delta.x && !delta.y)) {
     return false
   }
@@ -898,43 +918,36 @@ export function updateConnectionLookup(
   edges: EdgeBase[],
 ): { updatedEdges: Set<string> } {
   const tmpLookup = new Map(edgeLookup)
-  const updatedEdges = new Set<string>()
+  const changedEdges = edges.filter(edge => tmpLookup.get(edge.id) !== edge)
+  const updatedEdges = new Set(changedEdges.map(edge => edge.id))
   // Clone each affected connection map once, preserving subscribers' previous snapshots.
   const updatedConnectionKeys = new Set<string>()
-  const connectionsToAdd: EdgeBase[] = []
+  const connectionsToAdd = changedEdges.filter(edge => {
+    const existing = tmpLookup.get(edge.id)
+    return !existing || !hasSameEnds(existing, edge)
+  })
+  const sync = (edge: EdgeBase, action: 'add' | 'remove') =>
+    syncEdgeConnections(connectionLookup, edge, action, updatedConnectionKeys)
 
   edgeLookup.clear()
+  edges.forEach(edge => edgeLookup.set(edge.id, edge))
 
-  for (const edge of edges) {
-    const existing = tmpLookup.get(edge.id)
-
-    if (existing === edge) {
-      edgeLookup.set(edge.id, edge)
-      continue
+  for (const { id } of connectionsToAdd) {
+    const existing = tmpLookup.get(id)
+    if (existing) {
+      sync(existing, 'remove')
     }
-
-    if (!existing || !hasSameEnds(existing, edge)) {
-      if (existing) {
-        syncEdgeConnections(connectionLookup, existing, 'remove', updatedConnectionKeys)
-      }
-      connectionsToAdd.push(edge)
-    }
-
-    edgeLookup.set(edge.id, edge)
-    updatedEdges.add(edge.id)
   }
 
   for (const edge of tmpLookup.values()) {
     if (!edgeLookup.has(edge.id)) {
-      syncEdgeConnections(connectionLookup, edge, 'remove', updatedConnectionKeys)
+      sync(edge, 'remove')
       updatedEdges.add(edge.id)
     }
   }
 
   // Remove old connections before adding new ones that may use the same connection key.
-  for (const edge of connectionsToAdd) {
-    syncEdgeConnections(connectionLookup, edge, 'add', updatedConnectionKeys)
-  }
+  connectionsToAdd.forEach(edge => sync(edge, 'add'))
 
   return { updatedEdges }
 }

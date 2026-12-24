@@ -108,6 +108,15 @@ function hasAllowedButton(
   return !event.ctrlKey || event.type === 'wheel' || panActivationKeyPressed
 }
 
+/** True for an event that a connection, a class or the wheel options prevent. */
+function isPrevented(event: D3ZoomInputEvent, params: FilterParams): boolean {
+  // we want to disable pinch-zooming while making a connection
+  if (params.connectionInProgress && event.type !== 'wheel') {
+    return true
+  }
+  return isPreventedByClass(event, params) || isWheelOff(event, params)
+}
+
 export function createFilter(filterParams: FilterParams) {
   const params = { ...filterParams }
   // if all interactions are disabled or during a selection, we prevent all zoom events
@@ -118,12 +127,7 @@ export function createFilter(filterParams: FilterParams) {
       return true
     }
 
-    // we want to disable pinch-zooming while making a connection
-    if (isOff || (params.connectionInProgress && event.type !== 'wheel')) {
-      return false
-    }
-
-    if (isPreventedByClass(event, params) || isWheelOff(event, params)) {
+    if (isOff || isPrevented(event, params)) {
       return false
     }
 

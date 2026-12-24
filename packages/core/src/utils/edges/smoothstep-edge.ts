@@ -198,35 +198,34 @@ type GetPointsParams = {
   stepPosition: number
 }
 
-/*
- * With this function we try to mimic an orthogonal edge routing behaviour
- * It's not as good as a real orthogonal edge routing, but it's faster and good enough as a default for step and smooth step edges
- */
-function getPoints({
+type EdgeLabel = [labelX: number, labelY: number, offsetX: number, offsetY: number]
+
+function getEnds({
   source,
   sourcePosition,
   target,
   targetPosition,
-  center,
   offset,
-  stepPosition,
-}: GetPointsParams): [XYPosition[], number, number, number, number] {
+}: GetPointsParams): EdgeEnds {
   const sourceDir = handleDirections[sourcePosition]
   const targetDir = handleDirections[targetPosition]
   const sourceGapped = add(source, { x: sourceDir.x * offset, y: sourceDir.y * offset })
   const targetGapped = add(target, { x: targetDir.x * offset, y: targetDir.y * offset })
   const dir = getDirection({ source: sourceGapped, sourcePosition, target: targetGapped })
   const axis = dir.x !== 0 ? 'x' : 'y'
-  const gapped = { sourceGapped, targetGapped }
-  const ends = {
-    source,
-    target,
-    sourceDir,
-    targetDir,
-    ...gapped,
-    axis,
-    currDir: dir[axis],
-  } as const
+  const currDir = dir[axis]
+
+  return { source, target, sourceDir, targetDir, sourceGapped, targetGapped, axis, currDir }
+}
+
+/*
+ * With this function we try to mimic an orthogonal edge routing behaviour
+ * It's not as good as a real orthogonal edge routing, but it's faster and good enough as a default for step and smooth step edges
+ */
+function getPoints(params: GetPointsParams): [XYPosition[], ...EdgeLabel] {
+  const { source, sourcePosition, target, targetPosition, center, offset, stepPosition } = params
+  const ends = getEnds(params)
+  const { sourceDir, targetDir, axis } = ends
 
   const route =
     sourceDir[axis] * targetDir[axis] === -1
@@ -239,9 +238,10 @@ function getPoints({
     targetX: target.x,
     targetY: target.y,
   })
+  const points = [source, route.sourceGapped, ...route.points, route.targetGapped, target]
 
   return [
-    dropStraightPoints([source, route.sourceGapped, ...route.points, route.targetGapped, target]),
+    dropStraightPoints(points),
     route.center.x,
     route.center.y,
     defaultOffsetX,
@@ -265,12 +265,15 @@ function dropStraightPoints(points: XYPosition[]): XYPosition[] {
   return pathPoints
 }
 
+const isOnLine = (a: XYPosition, b: XYPosition, c: XYPosition) =>
+  (a.x === b.x && b.x === c.x) || (a.y === b.y && b.y === c.y)
+
 function getBend(a: XYPosition, b: XYPosition, c: XYPosition, size: number): string {
   const bendSize = Math.min(distance(a, b) / 2, distance(b, c) / 2, size)
   const { x, y } = b
 
   // no bend
-  if ((a.x === x && x === c.x) || (a.y === y && y === c.y)) {
+  if (isOnLine(a, b, c)) {
     return `L${x} ${y}`
   }
 

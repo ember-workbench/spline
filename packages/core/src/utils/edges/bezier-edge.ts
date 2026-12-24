@@ -27,6 +27,8 @@ export type GetBezierPathParams = {
   curvature?: number
 }
 
+type EdgePath = [path: string, labelX: number, labelY: number, offsetX: number, offsetY: number]
+
 export type GetControlWithCurvatureParams = {
   pos: Position
   x1: number
@@ -136,30 +138,12 @@ export function getBezierPath({
   targetY,
   targetPosition = Position.Top,
   curvature = 0.25,
-}: GetBezierPathParams): [
-  path: string,
-  labelX: number,
-  labelY: number,
-  offsetX: number,
-  offsetY: number,
-] {
-  const [sourceControlX, sourceControlY] = getControlWithCurvature({
-    pos: sourcePosition,
-    x1: sourceX,
-    y1: sourceY,
-    x2: targetX,
-    y2: targetY,
-    c: curvature,
-  })
-  const [targetControlX, targetControlY] = getControlWithCurvature({
-    pos: targetPosition,
-    x1: targetX,
-    y1: targetY,
-    x2: sourceX,
-    y2: sourceY,
-    c: curvature,
-  })
-  const [labelX, labelY, offsetX, offsetY] = getBezierEdgeCenter({
+}: GetBezierPathParams): EdgePath {
+  const from = { x1: sourceX, y1: sourceY, x2: targetX, y2: targetY, c: curvature }
+  const back = { x1: targetX, y1: targetY, x2: sourceX, y2: sourceY, c: curvature }
+  const [sourceControlX, sourceControlY] = getControlWithCurvature({ pos: sourcePosition, ...from })
+  const [targetControlX, targetControlY] = getControlWithCurvature({ pos: targetPosition, ...back })
+  const center = getBezierEdgeCenter({
     sourceX,
     sourceY,
     targetX,
@@ -170,11 +154,7 @@ export function getBezierPath({
     targetControlY,
   })
 
-  return [
-    `M${sourceX},${sourceY} C${sourceControlX},${sourceControlY} ${targetControlX},${targetControlY} ${targetX},${targetY}`,
-    labelX,
-    labelY,
-    offsetX,
-    offsetY,
-  ]
+  const start = `${sourceX},${sourceY}`
+  const controls = `${sourceControlX},${sourceControlY} ${targetControlX},${targetControlY}`
+  return [`M${start} C${controls} ${targetX},${targetY}`, ...center]
 }

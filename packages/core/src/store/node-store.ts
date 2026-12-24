@@ -59,9 +59,23 @@ export type NodeMeasurement = {
   force?: boolean
 }
 
+/** A root parent with its number, and the z of the number, in the 'auto' mode. */
+function withRootParentIndex<NodeType extends NodeBase>(
+  parent: InternalNodeBase<NodeType>,
+  rootParentIndex: number,
+): InternalNodeBase<NodeType> {
+  const z = parent.internals.z + rootParentIndex * ROOT_PARENT_Z_INCREMENT
+  return { ...parent, internals: { ...parent.internals, rootParentIndex, z } }
+}
+
 /** What the z of a node grows by when the user selects it. */
 const selectedZ = (elevate: boolean, zIndexMode: ZIndexMode) =>
   elevate && !isManualZIndexMode(zIndexMode) ? SELECTED_NODE_Z : 0
+
+/** The size that the app gives a node. */
+const sizeOf = ({ measured }: NodeBase) => ({ width: measured?.width, height: measured?.height })
+
+const hasNoMeasure = ({ measured, handles }: NodeBase) => !measured && !handles
 
 const isSameSize = (a: Partial<Dimensions>, b: Dimensions) =>
   a.width === b.width && a.height === b.height
@@ -188,25 +202,35 @@ export class NodeStore<NodeType extends NodeBase = NodeBase> {
     const updated = new Set<string>()
     const changes: DimensionChange[] = []
     const resized = new Set<string>()
-    for (const { id, element, force = false } of entries) {
-      const node = this.nodeLookup.get(id)
-      if (!node) continue
-      if (node.hidden) {
-        this.#dropHandles(node, updated)
-        continue
-      }
-      const dimensions = getDimensions(element)
-      const resizedNow = !isSameSize(node.measured, dimensions)
-      if (!dimensions.width || !dimensions.height) continue
-      if (!resizedNow && node.internals.handleBounds && !force) continue
-      this.#put(this.#withSize(node, element, dimensions, zoom), updated)
-      if (!resizedNow) continue
-      changes.push(dimensionChange(id, dimensions))
-      resized.add(id)
+    for (const entry of entries) {
+      const node = this.nodeLookup.get(entry.id)
+      const dimensions = node && this.#measureNode(node, entry, zoom, updated)
+      if (!dimensions) continue
+      changes.push(dimensionChange(entry.id, dimensions))
+      resized.add(entry.id)
     }
     // A new size moves a child with an origin or a parent extent, and the children of a parent.
     this.#placeAll(resized, updated)
     return { changes, updated }
+  }
+
+  /** Measures one node. Returns its size when it is new, or null. */
+  #measureNode(
+    node: InternalNodeBase<NodeType>,
+    { element, force }: NodeMeasurement,
+    zoom: number,
+    updated: Set<string>,
+  ): Dimensions | null {
+    if (node.hidden) {
+      this.#dropHandles(node, updated)
+      return null
+    }
+    const dimensions = getDimensions(element)
+    if (!dimensions.width || !dimensions.height) return null
+    const resized = !isSameSize(node.measured, dimensions)
+    if (!resized && node.internals.handleBounds && !force) return null
+    this.#put(this.#withSize(node, element, dimensions, zoom), updated)
+    return resized ? dimensions : null
   }
 
   /** A hidden node has no element to measure, so it loses its handle bounds. */
@@ -307,10 +331,8 @@ export class NodeStore<NodeType extends NodeBase = NodeBase> {
   /** A new internal node, as upstream `adoptUserNodes` makes it. */
   #create(userNode: NodeType, old: InternalNodeBase<NodeType> | undefined) {
     // With keepMeasured, a node with no size and no handles keeps what the store measured.
-    const kept = this.#keepMeasured && !userNode.measured && !userNode.handles ? old : undefined
-    const measured = kept
-      ? kept.measured
-      : { width: userNode.measured?.width, height: userNode.measured?.height }
+    const kept = this.#keepMeasured && hasNoMeasure(userNode) ? old : undefined
+    const measured = kept?.measured ?? sizeOf(userNode)
     const sized = kept ? { ...userNode, measured } : userNode
     const internal: InternalNodeBase<NodeType> = {
       ...this.#defaults,
@@ -324,13 +346,17 @@ export class NodeStore<NodeType extends NodeBase = NodeBase> {
         isParent: this.#hasChildren(userNode.id),
       },
     }
-    // A root parent keeps its number in the 'auto' mode.
+    return this.#keepRootIndex(internal, old)
+  }
+
+  /** A root parent keeps its number in the 'auto' mode. */
+  #keepRootIndex(
+    internal: InternalNodeBase<NodeType>,
+    old: InternalNodeBase<NodeType> | undefined,
+  ): InternalNodeBase<NodeType> {
     const index = old?.internals.rootParentIndex
-    if (this.#zIndexMode === 'auto' && index !== undefined && !internal.parentId) {
-      internal.internals.rootParentIndex = index
-      internal.internals.z += index * ROOT_PARENT_Z_INCREMENT
-    }
-    return internal
+    const isKept = this.#zIndexMode === 'auto' && index !== undefined && !internal.parentId
+    return isKept ? withRootParentIndex(internal, index) : internal
   }
 
   #hasDirtyAncestor(id: string, dirty: Set<string>, placed: Set<string>): boolean {
@@ -398,9 +424,7 @@ export class NodeStore<NodeType extends NodeBase = NodeBase> {
     const { internals } = parent
     if (this.#zIndexMode !== 'auto' || parent.parentId || internals.rootParentIndex !== undefined)
       return parent
-    const rootParentIndex = ++this.#rootParents
-    const z = internals.z + rootParentIndex * ROOT_PARENT_Z_INCREMENT
-    const numbered = { ...parent, internals: { ...internals, rootParentIndex, z } }
+    const numbered = withRootParentIndex(parent, ++this.#rootParents)
     this.#put(numbered, updated)
     return numbered
   }

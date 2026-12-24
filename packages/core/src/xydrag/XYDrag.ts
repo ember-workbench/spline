@@ -120,6 +120,8 @@ function getSelectionExtent(
   ]
 }
 
+const isSamePosition = (a: XYPosition, b: XYPosition) => a.x === b.x && a.y === b.y
+
 /** A position with an offset, in whole units. */
 const roundPosition = ({ x, y }: XYPosition, offset: XYPosition): XYPosition => ({
   x: Math.round(x + offset.x),
@@ -134,16 +136,13 @@ function moveDragItems<NodeType extends NodeBase>(
 ): boolean {
   const isMultiDrag = dragItems.size > 1
   const nodesBox = isMultiDrag && nodeExtent ? rectToBox(getInternalNodesBounds(dragItems)) : null
-  const snapOffset =
-    isMultiDrag && snapToGrid ? calculateSnapOffset({ dragItems, snapGrid, x, y }) : null
+  const snapOffset = isMultiDrag ? calculateSnapOffset({ dragItems, snapGrid, x, y }) : null
   let hasChange = false
 
-  const snap = (position: XYPosition) => {
-    if (!snapToGrid) {
-      return position
-    }
-    return snapOffset ? roundPosition(position, snapOffset) : snapPosition(position, snapGrid)
-  }
+  const snap = (position: XYPosition) =>
+    snapOffset ? roundPosition(position, snapOffset) : snapPosition(position, snapGrid)
+  const extentOf = (dragItem: NodeDragItem) =>
+    nodesBox && !dragItem.extent ? getSelectionExtent(dragItem, nodesBox, nodeExtent) : nodeExtent
 
   for (const [id, dragItem] of dragItems) {
     /*
@@ -153,20 +152,18 @@ function moveDragItems<NodeType extends NodeBase>(
       continue
     }
 
+    const nextPosition = { x: x - dragItem.distance.x, y: y - dragItem.distance.y }
     const { position, positionAbsolute } = calculateNodePosition({
       nodeId: id,
-      nextPosition: snap({ x: x - dragItem.distance.x, y: y - dragItem.distance.y }),
+      nextPosition: snapToGrid ? snap(nextPosition) : nextPosition,
       nodeLookup,
-      nodeExtent:
-        nodesBox && !dragItem.extent
-          ? getSelectionExtent(dragItem, nodesBox, nodeExtent)
-          : nodeExtent,
+      nodeExtent: extentOf(dragItem),
       nodeOrigin,
       onError,
     })
 
     // we want to make sure that we only fire a change event when there is a change
-    hasChange ||= dragItem.position.x !== position.x || dragItem.position.y !== position.y
+    hasChange ||= !isSamePosition(dragItem.position, position)
 
     dragItem.position = position
     dragItem.internals.positionAbsolute = positionAbsolute

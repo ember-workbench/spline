@@ -298,21 +298,13 @@ export function groupNodes<NodeType extends NodeBase>(
     ...(parentId ? { parentId } : {}),
     ...extra,
   } as NodeType
-  const result: NodeType[] = []
-  for (const node of nodes) {
-    if (!members.has(node.id)) {
-      result.push(node)
-      continue
-    }
-    if (!result.includes(group)) result.push(group)
-    result.push({
-      ...node,
-      parentId: groupId,
-      position: { x: node.position.x - x, y: node.position.y - y },
-      selected: false,
-    })
-  }
-  return result
+  const first = nodes.indexOf(children[0]!)
+  return nodes.flatMap((node, index) => {
+    if (!members.has(node.id)) return [node]
+    const position = { x: node.position.x - x, y: node.position.y - y }
+    const child = { ...node, parentId: groupId, position, selected: false }
+    return index === first ? [group, child] : [child]
+  })
 }
 
 /** The outermost collapsed group around a node, or null. A cycle of parents ends the walk. */

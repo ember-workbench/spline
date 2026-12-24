@@ -35,6 +35,34 @@ function getHandles({ internals }: InternalNodeBase): {
   }
 }
 
+/** The two handles of an edge, or null (with an error) when one is not there. */
+function getEdgeHandles(params: GetEdgePositionParams) {
+  const { id, sourceNode, targetNode, connectionMode, onError } = params
+  const { source: sourceHandles } = getHandles(sourceNode)
+  const { source: looseHandles, target: targetHandles } = getHandles(targetNode)
+
+  const sourceHandle = getHandle(sourceHandles, params.sourceHandle)
+  const targetHandle = getHandle(
+    // when connection type is loose we can define all handles as sources and connect source -> source
+    connectionMode === ConnectionMode.Strict ? targetHandles : targetHandles.concat(looseHandles),
+    params.targetHandle,
+  )
+
+  if (sourceHandle && targetHandle) {
+    return { sourceHandle, targetHandle }
+  }
+
+  onError?.(
+    '008',
+    errorMessages['error008'](!sourceHandle ? 'source' : 'target', {
+      id,
+      sourceHandle: params.sourceHandle,
+      targetHandle: params.targetHandle,
+    }),
+  )
+  return null
+}
+
 export function getEdgePosition(params: GetEdgePositionParams): EdgePosition | null {
   const { sourceNode, targetNode } = params
 
@@ -42,31 +70,13 @@ export function getEdgePosition(params: GetEdgePositionParams): EdgePosition | n
     return null
   }
 
-  const { source: sourceHandles } = getHandles(sourceNode)
-  const { source: looseHandles, target: targetHandles } = getHandles(targetNode)
+  const handles = getEdgeHandles(params)
 
-  const sourceHandle = getHandle(sourceHandles, params.sourceHandle)
-  const targetHandle = getHandle(
-    // when connection type is loose we can define all handles as sources and connect source -> source
-    params.connectionMode === ConnectionMode.Strict
-      ? targetHandles
-      : targetHandles.concat(looseHandles),
-    params.targetHandle,
-  )
-
-  if (!sourceHandle || !targetHandle) {
-    params.onError?.(
-      '008',
-      errorMessages['error008'](!sourceHandle ? 'source' : 'target', {
-        id: params.id,
-        sourceHandle: params.sourceHandle,
-        targetHandle: params.targetHandle,
-      }),
-    )
-
+  if (!handles) {
     return null
   }
 
+  const { sourceHandle, targetHandle } = handles
   const sourcePosition = sourceHandle.position || Position.Bottom
   const targetPosition = targetHandle.position || Position.Top
   const source = getHandlePosition(sourceNode, sourceHandle, sourcePosition)
