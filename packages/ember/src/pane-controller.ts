@@ -441,8 +441,8 @@ export class PaneController<NodeType extends NodeBase, EdgeType extends EdgeBase
     } else if (gesture?.kind === 'connect') {
       this.#markHandle(gesture, null, false)
       this.#state.setConnection(null)
-      gesture.started = false
-      gesture.connection = null
+      // The next move of the pointer must not start the connection again.
+      this.#gesture = { kind: 'pane', additive: false, timer: null }
     } else if (gesture?.kind === 'pane' && gesture.timer) {
       clearTimeout(gesture.timer)
       gesture.timer = null
