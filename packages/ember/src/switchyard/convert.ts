@@ -195,6 +195,10 @@ function actorTransitions({ invoke }: StateConfig, stateId: string): EventTransi
   })
 }
 
+/** The path of the parent of a state, or undefined for a top state. */
+const parentPath = (path: string) =>
+  path.includes('.') ? path.slice(0, path.lastIndexOf('.')) : undefined
+
 /** What a node is, for `GraphBuilder.addNode`. */
 interface NodeSpec {
   id: string
@@ -294,7 +298,7 @@ class GraphBuilder {
       type: group ? 'statechart-group' : 'statechart-state',
       data: { label: key, path, kind, region, ...history },
       size: group ? GROUP_SIZE : leafSize(kind, key),
-      parentId: path.includes('.') ? path.slice(0, path.lastIndexOf('.')) : undefined,
+      parentId: parentPath(path),
     })
     if (kind === 'compound' && group) this.addInitial(state, path)
     this.addTransitions(state, path)

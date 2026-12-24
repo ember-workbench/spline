@@ -1,5 +1,6 @@
 import { htmlSafe, type SafeString } from '@ember/template'
-import type { NodeBase, Position } from '@spline-ts/core'
+import type { InternalNodeBase, NodeBase, Position } from '@spline-ts/core'
+import { classIf, classOf } from './class-names.ts'
 import { componentOf } from './component-of.ts'
 import DefaultNode from './nodes/default-node.gts'
 import InputNode from './nodes/input-node.gts'
@@ -92,6 +93,22 @@ function accessibleName(node: NodeBase): string {
 const px = (name: string, value: number | undefined) =>
   value === undefined ? '' : `;${name}:${value}px`
 
+/** The place and the size of a node. A gesture in progress (`live`) goes before the store. */
+function styleOf<NodeType extends NodeBase>(
+  { internals }: InternalNodeBase<NodeType>,
+  live: ReturnType<FlowState['peekLive']>,
+): string {
+  const node = internals.userNode
+  const { x, y } = live?.position ?? internals.positionAbsolute
+  const { width = node.width ?? node.initialWidth, height = node.height ?? node.initialHeight } =
+    live?.size ?? {}
+  return (
+    `transform:translate(${x}px,${y}px);z-index:${internals.z}` +
+    px('width', width) +
+    px('height', height)
+  )
+}
+
 /**
  * The view of the node `id`, for the node layer. A helper: it reads only the tag of its node
  * (DEC-8), so Glimmer runs it again only when the node changes. It does not read the measured
@@ -107,19 +124,15 @@ export function nodeView<NodeType extends NodeBase>(
   const node = internal.internals.userNode
   const type = node.type ?? 'default'
   const selected = node.selected ?? false
-  const live = flow.peekLive(id)
-  const { x, y } = live?.position ?? internal.internals.positionAbsolute
-  const custom = 'class' in node && typeof node.class === 'string' ? ` ${node.class}` : ''
   return {
     node,
     type,
     selected,
-    className: `spline-node spline-nopan spline-node-${type}${selected ? ' selected' : ''}${custom}`,
-    style: htmlSafe(
-      `transform:translate(${x}px,${y}px);z-index:${internal.internals.z}` +
-        px('width', live?.size?.width ?? node.width ?? node.initialWidth) +
-        px('height', live?.size?.height ?? node.height ?? node.initialHeight),
-    ),
+    className:
+      `spline-node spline-nopan spline-node-${type}` +
+      classIf('selected', selected) +
+      classOf(node),
+    style: htmlSafe(styleOf(internal, flow.peekLive(id))),
     Component: componentOf(nodeTypes, type) ?? componentOf(BUILT_IN_NODES, type) ?? DefaultNode,
     sourcePosition: node.sourcePosition,
     targetPosition: node.targetPosition,

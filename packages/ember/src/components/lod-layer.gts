@@ -1,6 +1,6 @@
 import Component from '@glimmer/component'
 import { modifier } from 'ember-modifier'
-import type { EdgeBase, NodeBase, Viewport } from '@spline-ts/core'
+import type { EdgeBase, NodeBase, Rect, Viewport } from '@spline-ts/core'
 import type { Renderer } from '@spline-ts/webgl'
 import type { FlowState } from '../flow-state.ts'
 
@@ -22,6 +22,36 @@ interface Layer {
 function token(element: Element, name: string, fallback: string): string {
   const value = getComputedStyle(element).getPropertyValue(name).trim()
   return value || fallback
+}
+
+/** The boxes of the nodes that show, by id. */
+function shownBoxes(flow: FlowState<NodeBase, EdgeBase>): Map<string, Rect> {
+  const boxes = new Map<string, Rect>()
+  for (const node of flow.store.nodeLookup.values()) {
+    const box = flow.nodeBox(node.id)
+    if (box && !node.hidden && !flow.isCollapsedChild(node.id)) boxes.set(node.id, box)
+  }
+  return boxes
+}
+
+/** Four numbers for each box: x, y, the width and the height. */
+function packBoxes(boxes: ReadonlyMap<string, Rect>): Float32Array {
+  const data = new Float32Array(boxes.size * 4)
+  let i = 0
+  for (const { x, y, width, height } of boxes.values()) data.set([x, y, width, height], 4 * i++)
+  return data
+}
+
+/** Four numbers for each edge: from the right side of its source to the left side of its target. */
+function packLines(edges: readonly EdgeBase[], boxes: ReadonlyMap<string, Rect>): Float32Array {
+  const data = new Float32Array(edges.length * 4)
+  let i = 0
+  for (const { source, target } of edges) {
+    const a = boxes.get(source)
+    const b = boxes.get(target)
+    if (a && b) data.set([a.x + a.width, a.y + a.height / 2, b.x, b.y + b.height / 2], 4 * i++)
+  }
+  return data.subarray(0, i * 4)
 }
 
 /**
@@ -99,30 +129,11 @@ export default class LodLayer extends Component<LodLayerSignature> {
   ): void {
     if (layer.packed === version) return
     layer.packed = version
-    const lookup = flow.store.nodeLookup
-    const boxes = new Float32Array(lookup.size * 4)
-    const centers = new Map<string, [number, number, number, number]>()
-    let i = 0
-    for (const node of lookup.values()) {
-      const box = flow.nodeBox(node.id)
-      if (!box || node.hidden || flow.isCollapsedChild(node.id)) continue
-      boxes.set([box.x, box.y, box.width, box.height], i * 4)
-      centers.set(node.id, [box.x, box.y, box.width, box.height])
-      i++
-    }
-    renderer.setBoxes(boxes.subarray(0, i * 4))
-    const edges = flow.visibleEdges()
-    const lines = new Float32Array(edges.length * 4)
-    let j = 0
-    for (const edge of edges) {
-      const a = centers.get(edge.source)
-      const b = centers.get(edge.target)
-      if (!a || !b) continue
-      lines.set([a[0] + a[2], a[1] + a[3] / 2, b[0], b[1] + b[3] / 2], j * 4)
-      j++
-    }
-    layer.edges = j
-    renderer.setLines(lines.subarray(0, j * 4), { curve: true })
+    const boxes = shownBoxes(flow)
+    renderer.setBoxes(packBoxes(boxes))
+    const lines = packLines(flow.visibleEdges(), boxes)
+    layer.edges = lines.length / 4
+    renderer.setLines(lines, { curve: true })
   }
 
   <template>

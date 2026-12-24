@@ -46,6 +46,20 @@ const padNode = (node: StatechartNode, across: boolean): StatechartNode =>
 const inSlot = ({ x, y }: XYPosition, across: boolean): XYPosition =>
   across ? { x: x + LABEL_MARGIN, y } : { x, y: y + LABEL_MARGIN }
 
+/** The positions with each state in the middle of its slot: it goes back to its size. */
+function centered(
+  nodes: readonly StatechartNode[],
+  slots: ReadonlyMap<string, XYPosition>,
+  across: boolean,
+): Map<string, XYPosition> {
+  const positions = new Map(slots)
+  for (const node of nodes) {
+    const slot = positions.get(node.id)
+    if (slot && !isGroup(node)) positions.set(node.id, inSlot(slot, across))
+  }
+  return positions
+}
+
 /**
  * The nodes of the graph at their places, and the edges with the sizes of their ends. ELK
  * places the states and sizes the compound states (`sizes`). Then each compound state gets room
@@ -69,12 +83,7 @@ export async function layoutStatechart(
     spacing: { node: 32, layer: 30 },
     ...(options.signal ? { signal: options.signal } : {}),
   })
-  // Each state goes back to its size, in the middle of its slot.
-  const positions = new Map(result.positions)
-  for (const node of graph.nodes) {
-    const position = positions.get(node.id)
-    if (position && !isGroup(node)) positions.set(node.id, inSlot(position, across))
-  }
+  const positions = centered(graph.nodes, result.positions, across)
   const placement = fitHeaders(
     graph.nodes,
     { positions, sizes: result.sizes },
