@@ -149,6 +149,119 @@ describe('machineGraph', () => {
     expect([down?.sourcePosition, down?.targetPosition]).toEqual(['bottom', 'top'])
   })
 
+  it('names each kind of state, and gives it a size and its history', () => {
+    const { nodes } = machineGraph({
+      states: {
+        past: { type: 'history' },
+        deep: { type: 'history', history: 'deep' },
+        g: { states: { x: {}, old: { type: 'history' } } },
+        p: { type: 'parallel', states: { r: {} } },
+      },
+      always: [{ target: 'g' }],
+    })
+    expect(
+      nodes.map(node => [
+        node.id,
+        node.ariaLabel,
+        node.data.history,
+        node.width,
+        node.height,
+        node.parentId,
+      ]),
+    ).toEqual([
+      ['(root)#initial', 'start of the machine', undefined, 14, 14, undefined],
+      ['(root)#any', 'any state, marker', undefined, 84, 28, undefined],
+      ['past', 'past, history state', 'shallow', 32, 32, undefined],
+      ['deep', 'deep, deep history state', 'deep', 32, 32, undefined],
+      ['g', 'g, compound state', undefined, 120, 60, undefined],
+      ['g#initial', 'start of g', undefined, 14, 14, 'g'],
+      ['g.x', 'x, state', undefined, 88, 36, 'g'],
+      ['g.old', 'old, history state', 'shallow', 32, 32, 'g'],
+      ['p', 'p, parallel state', undefined, 120, 60, undefined],
+      ['p.r', 'r, region', undefined, 88, 36, 'p'],
+    ])
+    expect(nodes.filter(node => 'parentId' in node).map(node => node.id)).toEqual([
+      'g#initial',
+      'g.x',
+      'g.old',
+      'p.r',
+    ])
+    expect(nodes.filter(node => 'history' in node.data).map(node => node.id)).toEqual([
+      'past',
+      'deep',
+      'g.old',
+    ])
+  })
+
+  it('starts at the given initial child, or at the first child that is no history', () => {
+    const states = { past: { type: 'history' as const }, a: {}, b: {} }
+    const start = (config: MachineConfig) =>
+      machineGraph(config)
+        .edges.filter(edge => edge.data?.from === null)
+        .map(edge => edge.target)
+    expect(start({ states })).toEqual(['a'])
+    expect(start({ states, initial: 'b' })).toEqual(['b'])
+    expect(start({ states: { past: states.past } })).toEqual([])
+    expect(start({ states, type: 'parallel' })).toEqual([])
+    expect(machineGraph({} as MachineConfig)).toEqual({ nodes: [], edges: [] })
+  })
+
+  it('names an event, a delay, an actor and a guard, and gives each edge its own id', () => {
+    const src = () => () => undefined
+    const named = Object.defineProperty(() => true, 'name', { value: 'ok' })
+    const { edges } = machineGraph({
+      after: { 5: { target: 'b' } },
+      invoke: [{ src, onDone: { target: 'b' } }],
+      states: {
+        a: {
+          on: { go: [{ target: 'b', guard: named }, { target: ['b', 'a'] }] },
+          always: [
+            { target: 'b', guard: Object.defineProperty(() => true, 'name', { value: 'guard' }) },
+          ],
+          after: { 600: { target: 'b' }, slow: [{ target: 'b' }] },
+          invoke: [
+            { src, onDone: { target: 'b' }, onError: { target: 'b' } },
+            { src, id: 'load', onDone: { target: 'b' } },
+          ],
+        },
+        b: {},
+      },
+    })
+    expect(
+      edges
+        .slice(1)
+        .map(edge => [edge.id, edge.data?.label, edge.data?.descriptor, edge.data?.guard]),
+    ).toEqual([
+      ['(root)#any->b:after 5ms', 'after 5ms', 'xstate.after.5.(root)', undefined],
+      [
+        '(root)#any->b:done: (root):invocation[0]',
+        'done: (root):invocation[0]',
+        'xstate.done.actor.(root):invocation[0]',
+        undefined,
+      ],
+      ['a->b:go', 'go [ok]', 'go', 'ok'],
+      ['a->b:go#2', 'go', 'go', undefined],
+      ['a->a:go', 'go', 'go', undefined],
+      ['a->b:always', 'always', null, undefined],
+      ['a->b:after 600ms', 'after 600ms', 'xstate.after.600.a', undefined],
+      ['a->b:after slow', 'after slow', 'xstate.after.slow.a', undefined],
+      [
+        'a->b:done: a:invocation[0]',
+        'done: a:invocation[0]',
+        'xstate.done.actor.a:invocation[0]',
+        undefined,
+      ],
+      [
+        'a->b:error: a:invocation[0]',
+        'error: a:invocation[0]',
+        'xstate.error.actor.a:invocation[0]',
+        undefined,
+      ],
+      ['a->b:done: load', 'done: load', 'xstate.done.actor.load', undefined],
+    ])
+    expect(edges.filter(edge => 'guard' in edge.data!).map(edge => edge.id)).toEqual(['a->b:go'])
+  })
+
   it('gives the machine an any state marker for the end of an actor of the machine', () => {
     const src = () => () => undefined
     const graph = (invoke: MachineConfig['invoke']) =>
@@ -239,6 +352,31 @@ describe('takenEdgeIds', () => {
       takenEdgeIds(edges, { event: { type: 'error.net' }, transitions: [{ source: 'a', targets }] })
     expect(step(['b'])).toHaveLength(1)
     expect(step([])).toEqual([])
+  })
+})
+
+describe('takenEdgeIds with more than one edge between two states', () => {
+  const { edges } = machineGraph({
+    states: {
+      a: { on: { go: { target: 'b' }, stop: { target: 'b' } }, always: [{ target: 'b' }] },
+      b: { on: { go: { target: 'a' }, stop: { target: 'a' } } },
+    },
+  })
+  const taken = (source: string, targets: string[], type?: string) =>
+    takenEdgeIds(edges, {
+      ...(type === undefined ? {} : { event: { type } }),
+      transitions: [{ source, targets }],
+    })
+
+  it('picks the edge of the event, then the edge with no event, then each edge', () => {
+    expect(taken('a', ['b'], 'stop')).toEqual(['a->b:stop'])
+    expect(taken('a', ['b'], 'other')).toEqual(['a->b:always'])
+    expect(taken('a', ['b'])).toEqual(['a->b:always'])
+    expect(taken('b', ['a'], 'other')).toEqual(['b->a:go', 'b->a:stop'])
+  })
+
+  it('gives an edge one time', () => {
+    expect(taken('a', ['b', 'b'], 'go')).toEqual(['a->b:go'])
   })
 })
 
@@ -338,6 +476,16 @@ describe('fitHeaders and placeNodes', () => {
     expect(fitted.sizes.get('p')).toEqual({ width: 200, height: 200 })
   })
 
+  it('uses the header of 28, and the size of a node that the placement does not have', () => {
+    const { nodes } = machineGraph({ states: { g: { states: { x: {} } }, z: {} } })
+    const none = { positions: new Map<string, { x: number; y: number }>(), sizes: new Map() }
+    const { positions, sizes } = fitHeaders(nodes, none)
+    expect(sizes.get('g')).toEqual({ width: 120, height: 88 })
+    expect(positions.get('g.x')).toEqual({ x: 0, y: 28 })
+    const bare = nodes.map(({ width: _width, height: _height, ...node }) => node)
+    expect(fitHeaders(bare, none).sizes.get('g')).toEqual({ width: 0, height: 28 })
+  })
+
   it('adds a footer under the children of each group', () => {
     const fitted = fitHeaders(
       nodes,
@@ -373,6 +521,41 @@ describe('acyclicEdges', () => {
     const { nodes, edges } = machineGraph({
       initial: 'a',
       states: { a: { on: { again: { target: 'a' } } } },
+    })
+    expect(acyclicEdges(nodes, edges)).toEqual(edges)
+  })
+
+  it('goes into a group by its marker and its regions, and from the markers first', () => {
+    const graph = machineGraph({
+      initial: 'b',
+      on: { reset: { target: 'p' } },
+      states: {
+        a: { on: { next: { target: 'b' } } },
+        b: { on: { next: { target: 'a' }, open: { target: 'p' } } },
+        p: {
+          type: 'parallel',
+          states: {
+            r1: { states: { x: { on: { out: { target: 'b' } } }, y: {} } },
+            r2: { on: { out: { target: 'b' } } },
+          },
+        },
+      },
+    })
+    const before = new Map(graph.edges.map(edge => [edge.id, edge]))
+    const turned = acyclicEdges(graph.nodes, graph.edges)
+      .filter(edge => edge.source !== before.get(edge.id)?.source)
+      .map(edge => edge.id)
+    expect(turned).toEqual(['a->b:next', 'p.r1.x->b:out', 'p.r2->b:out'])
+  })
+
+  it('keeps the edges of a flow with no cycle, and an edge that two paths reach', () => {
+    const { nodes, edges } = machineGraph({
+      states: {
+        a: { on: { l: { target: 'b' }, r: { target: 'c' } } },
+        b: { on: { n: { target: 'd' } } },
+        c: { on: { n: { target: 'd' } } },
+        d: {},
+      },
     })
     expect(acyclicEdges(nodes, edges)).toEqual(edges)
   })
