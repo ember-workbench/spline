@@ -187,7 +187,7 @@ test('does not report a page that goes away as an error of the model', async () 
   const response = await handler(post({ prompt: 'x' }))
   await response.body.cancel()
   await done
-  await new Promise(resolve => setTimeout(resolve))
+  await new Promise(resolve => globalThis.setTimeout(resolve))
   assert.deepEqual(errors, [])
 })
 
