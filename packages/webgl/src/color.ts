@@ -174,7 +174,7 @@ export function parseCssColor(input: string): RGBA | null {
   const text = input.trim().toLowerCase()
   if (!text) return null
   if (text.startsWith('#')) return hex(text)
-  const named = NAMED[text]
+  const named = Object.hasOwn(NAMED, text) ? NAMED[text] : undefined
   if (named) return [...named]
   const found = /^([a-z]+)\((.*)\)$/.exec(text)
   return found ? functional(found[1]!, found[2]!) : null
