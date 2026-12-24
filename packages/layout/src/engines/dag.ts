@@ -1,13 +1,32 @@
 // The d3-dag adapter (MIT): a Sugiyama layout of the top nodes.
 import * as d3 from 'd3-dag'
-import type { GraphNode } from 'd3-dag'
+import type { GraphLink, GraphNode } from 'd3-dag'
 import type { XYPosition } from '@spline-ts/core'
 import { acyclic, emptyResult, frameSize, fromCenters, orient, resolve, topLevel } from '../graph'
 import { syncEngine } from './sync'
-import type { LayoutEdge, LayoutNode, LayoutOptions, LayoutResult } from '../types'
+import type { LayoutDirection, LayoutEdge, LayoutNode, LayoutOptions, LayoutResult } from '../types'
 
 /** Above this count of nodes, the layout uses the fast operators, not the simplex ones. */
 export const FAST_DAG_SIZE = 100
+
+/** The route of each edge that keeps its ends: an edge to a child of a group has none. */
+function routesOf(
+  links: Iterable<GraphLink<LayoutNode, LayoutEdge>>,
+  edges: readonly LayoutEdge[],
+  direction: LayoutDirection,
+): Map<string, XYPosition[]> {
+  const original = new Map(edges.map(edge => [edge.id, edge]))
+  const routes = new Map<string, XYPosition[]>()
+  for (const { data, points } of links) {
+    const edge = original.get(data.id)
+    if (edge?.source !== data.source || edge.target !== data.target) continue
+    routes.set(
+      data.id,
+      points.map(([u, v]) => orient(u, v, direction)),
+    )
+  }
+  return routes
+}
 
 /** Lays out the top nodes with the Sugiyama layout of d3-dag. Each edge gets its points. */
 export function layoutDag(
@@ -40,17 +59,7 @@ export function layoutDag(
 
   const centers = new Map<string, XYPosition>()
   for (const each of graph.nodes()) centers.set(each.data.id, orient(each.x, each.y, direction))
-  // A route only for an edge that keeps its ends: not for an edge to a child of a group.
-  const original = new Map(edges.map(edge => [edge.id, edge]))
-  const routes = new Map<string, XYPosition[]>()
-  for (const link of graph.links()) {
-    const edge = original.get(link.data.id)
-    if (edge?.source !== link.data.source || edge.target !== link.data.target) continue
-    routes.set(
-      link.data.id,
-      link.points.map(([u, v]) => orient(u, v, direction)),
-    )
-  }
+  const routes = routesOf(graph.links(), edges, direction)
   return fromCenters(flat.nodes, centers, routes)
 }
 

@@ -1,7 +1,8 @@
 // The ELK adapter: elkjs (EPL-2.0), an optional peer. ELK runs in a module worker where `Worker`
 // exists, and on the main thread in Node or with `worker: false`.
 import type { XYPosition } from '@spline-ts/core'
-import { createElkClient, type ElkClient, type ElkGraph, type ElkWorkerLike } from '../elk-protocol'
+import { createElkClient } from '../elk-protocol'
+import type { ElkClient, ElkGraph, ElkGraphEdge, ElkWorkerLike } from '../elk-protocol'
 import { emptyResult, knownEdges, resolve } from '../graph'
 import { loadPeer, type Peer } from '../peer'
 import { nodeSize } from '../size'
@@ -39,6 +40,12 @@ export function adaptWorker(worker: Worker): ElkWorkerLike {
 
 let shared: ElkClient | undefined
 
+/** The client of the module worker, which all the layouts share. A stopped worker starts again. */
+function sharedClient(): ElkClient {
+  if (!shared || shared.disposed) shared = createElkClient(adaptWorker(moduleWorker()))
+  return shared
+}
+
 /** How to get an ELK client for the options: the client and whether to dispose it after. */
 async function client(
   options: LayoutOptions,
@@ -49,13 +56,25 @@ async function client(
   const { worker } = options
   if (typeof worker === 'function')
     return { client: createElkClient(adaptWorker(worker())), own: true }
-  if (worker ?? typeof Worker !== 'undefined') {
-    if (!shared || shared.disposed) shared = createElkClient(adaptWorker(moduleWorker()))
-    return { client: shared, own: false }
-  }
+  if (worker ?? typeof Worker !== 'undefined') return { client: sharedClient(), own: false }
   const namespace = await loadPeer(PACKAGE, peer?.importer ?? importElk, peer?.key)
   const FakeWorker = fakeWorkerClass(namespace)
   return { client: createElkClient(new FakeWorker()), own: true }
+}
+
+/** The nodes of each parent, in order. A node with no parent in the list is under `undefined`. */
+function childrenByParent(
+  nodes: readonly LayoutNode[],
+  ids: ReadonlySet<string>,
+): Map<string | undefined, LayoutNode[]> {
+  const byParent = new Map<string | undefined, LayoutNode[]>()
+  for (const each of nodes) {
+    const parent = each.parentId !== undefined && ids.has(each.parentId) ? each.parentId : undefined
+    const siblings = byParent.get(parent) ?? []
+    siblings.push(each)
+    byParent.set(parent, siblings)
+  }
+  return byParent
 }
 
 /** The ELK graph: the nodes nested by `parentId`, and each edge on the root. */
@@ -66,13 +85,7 @@ export function toElkGraph(
 ): ElkGraph {
   const { direction, node, layer } = resolve(options)
   const ids = new Set(nodes.map(each => each.id))
-  const byParent = new Map<string | undefined, LayoutNode[]>()
-  for (const each of nodes) {
-    const parent = each.parentId !== undefined && ids.has(each.parentId) ? each.parentId : undefined
-    const siblings = byParent.get(parent) ?? []
-    siblings.push(each)
-    byParent.set(parent, siblings)
-  }
+  const byParent = childrenByParent(nodes, ids)
   const nested = byParent.size > 1
   const seen = new Set<string>()
   const build = (each: LayoutNode): ElkGraph => {
@@ -105,29 +118,38 @@ export function toElkGraph(
   }
 }
 
+type Size = { width: number; height: number }
+
+const cornerOf = (node: ElkGraph): XYPosition => ({ x: node.x ?? 0, y: node.y ?? 0 })
+const sizeOf = (node: ElkGraph): Size => ({ width: node.width ?? 0, height: node.height ?? 0 })
+
+/** The size that ELK gave to a group, or undefined when it is no group or keeps its size. */
+function newSize(node: ElkGraph, given: Size | undefined): Size | undefined {
+  if (!node.children?.length || !given) return undefined
+  const size = sizeOf(node)
+  return size.width === given.width && size.height === given.height ? undefined : size
+}
+
+/** The points of an edge: its sections, one after the other. */
+function routeOf(edge: ElkGraphEdge): XYPosition[] {
+  const points: XYPosition[] = []
+  for (const section of edge.sections ?? [])
+    points.push(section.startPoint, ...(section.bendPoints ?? []), section.endPoint)
+  return points.map(point => ({ x: point.x, y: point.y }))
+}
+
 /** The positions, routes and group sizes of a laid-out ELK graph. */
 export function fromElkGraph(graph: ElkGraph, nodes: readonly LayoutNode[]): LayoutResult {
   const result = emptyResult()
   const given = new Map(nodes.map(node => [node.id, nodeSize(node)]))
   const visit = (each: ElkGraph) => {
     for (const child of each.children ?? []) {
-      result.positions.set(child.id, { x: child.x ?? 0, y: child.y ?? 0 })
-      const size = given.get(child.id)
-      const width = child.width ?? 0
-      const height = child.height ?? 0
-      if (child.children?.length && size && (width !== size.width || height !== size.height))
-        result.sizes.set(child.id, { width, height })
+      result.positions.set(child.id, cornerOf(child))
+      const size = newSize(child, given.get(child.id))
+      if (size) result.sizes.set(child.id, size)
       visit(child)
     }
-    for (const edge of each.edges ?? []) {
-      const points: XYPosition[] = []
-      for (const section of edge.sections ?? [])
-        points.push(section.startPoint, ...(section.bendPoints ?? []), section.endPoint)
-      result.edges.set(
-        edge.id,
-        points.map(point => ({ x: point.x, y: point.y })),
-      )
-    }
+    for (const edge of each.edges ?? []) result.edges.set(edge.id, routeOf(edge))
   }
   visit(graph)
   return result
