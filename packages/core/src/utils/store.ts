@@ -452,7 +452,6 @@ function updateChildXYZ<NodeType extends NodeBase>(
   },
 ) {
   const { nodeOrigin, nodeExtent, zIndexMode } = context.options
-
   const selectedNodeZ = getSelectedNodeZ(context.options)
   const { x, y, z } = calculateChildXYZ(
     node,
@@ -765,6 +764,9 @@ export function updateNodeInternals<NodeType extends InternalNodeBase>(
   return { changes, updatedInternals, updatedNodes }
 }
 
+const isSameTransform = ([x, y, zoom]: Transform, next: { x: number; y: number; k: number }) =>
+  next.x === x && next.y === y && next.k === zoom
+
 type PanByParams = {
   delta: XYPosition
   panZoom: PanZoomInstance | null
@@ -799,13 +801,7 @@ export async function panBy({
     translateExtent,
   )
 
-  const transformChanged =
-    !!nextViewport &&
-    (nextViewport.x !== transform[0] ||
-      nextViewport.y !== transform[1] ||
-      nextViewport.k !== transform[2])
-
-  return transformChanged
+  return !!nextViewport && !isSameTransform(transform, nextViewport)
 }
 
 /** An end of a connection: the node, the handle, and the key of the connection at this end. */

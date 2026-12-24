@@ -218,6 +218,19 @@ function getEnds({
   return { source, target, sourceDir, targetDir, sourceGapped, targetGapped, axis, currDir }
 }
 
+/** The path through the points, with a round bend at each corner. */
+function toSmoothPath(points: XYPosition[], borderRadius: number): string {
+  const [first] = points
+  const last = points[points.length - 1]
+  let path = `M${first.x} ${first.y}`
+
+  for (let i = 1; i < points.length - 1; i++) {
+    path += getBend(points[i - 1], points[i], points[i + 1], borderRadius)
+  }
+
+  return `${path}L${last.x} ${last.y}`
+}
+
 /*
  * With this function we try to mimic an orthogonal edge routing behaviour
  * It's not as good as a real orthogonal edge routing, but it's faster and good enough as a default for step and smooth step edges
@@ -349,13 +362,5 @@ export function getSmoothStepPath({
     stepPosition,
   })
 
-  let path = `M${points[0].x} ${points[0].y}`
-
-  for (let i = 1; i < points.length - 1; i++) {
-    path += getBend(points[i - 1], points[i], points[i + 1], borderRadius)
-  }
-
-  path += `L${points[points.length - 1].x} ${points[points.length - 1].y}`
-
-  return [path, labelX, labelY, offsetX, offsetY]
+  return [toSmoothPath(points, borderRadius), labelX, labelY, offsetX, offsetY]
 }

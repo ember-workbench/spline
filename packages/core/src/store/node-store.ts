@@ -426,7 +426,7 @@ export class NodeStore<NodeType extends NodeBase = NodeBase> {
   /** Writes an internal node to both lookups. */
   #put(node: InternalNodeBase<NodeType>, updated: Set<string>) {
     const old = this.nodeLookup.get(node.id)
-    if (old && !isSamePlace(old, node)) this.#moved?.add(node.id)
+    if (this.#moved && old && !isSamePlace(old, node)) this.#moved.add(node.id)
     if (old) this.#count(old, -1)
     this.#count(node, 1)
     this.nodeLookup.set(node.id, node)
