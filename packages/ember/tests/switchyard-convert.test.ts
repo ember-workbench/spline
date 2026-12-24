@@ -149,6 +149,20 @@ describe('machineGraph', () => {
     expect([down?.sourcePosition, down?.targetPosition]).toEqual(['bottom', 'top'])
   })
 
+  it('gives the machine an any state marker for the end of an actor of the machine', () => {
+    const src = () => () => undefined
+    const graph = (invoke: MachineConfig['invoke']) =>
+      machineGraph({ states: { a: {}, b: {} }, ...(invoke ? { invoke } : {}) })
+    for (const end of ['onDone', 'onError'] as const) {
+      const { nodes, edges } = graph([{ id: 'load', src, [end]: { target: 'b' } }])
+      const ids = new Set(nodes.map(node => node.id))
+      expect(edges.map(edge => [edge.source, edge.target])).toContainEqual(['(root)#any', 'b'])
+      for (const edge of edges)
+        expect([ids.has(edge.source), ids.has(edge.target)]).toEqual([true, true])
+    }
+    expect(graph([{ id: 'load', src }]).nodes.map(node => node.id)).not.toContain('(root)#any')
+  })
+
   it('makes no edge for a transition with no target', () => {
     const { edges } = machineGraph({
       initial: 'a',

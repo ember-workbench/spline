@@ -141,6 +141,12 @@ function kindOf(config: StateConfig, isRoot: boolean): StatechartNodeKind {
   return Object.keys(config.states ?? {}).length > 0 || isRoot ? 'compound' : 'atomic'
 }
 
+/** True when the machine itself has transitions, so it needs the "any state" marker. */
+function hasTransitions({ on, always, after, invoke }: MachineConfig): boolean {
+  if (Object.keys(on ?? {}).length > 0 || always?.length || after) return true
+  return invoke?.some(({ onDone, onError }) => onDone ?? onError) ?? false
+}
+
 /**
  * The nodes and the edges of a machine config (`MachineClass.toConfig()`). The nodes come in
  * document order, each parent before its children. Each node has a size for the layout.
@@ -270,7 +276,7 @@ export function machineGraph(
 
   // The machine itself is not a node: its states are the top nodes.
   if (kindOf(config, true) === 'compound') initialOf(config, '', undefined)
-  if (Object.keys(config.on ?? {}).length > 0 || config.always?.length || config.after)
+  if (hasTransitions(config))
     addNode(
       ANY_MARKER_ID,
       'statechart-marker',
