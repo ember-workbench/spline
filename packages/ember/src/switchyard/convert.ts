@@ -97,6 +97,10 @@ const stateSize = (label: string) => ({
   height: 36,
 })
 
+/** The size of a state with no children. A history state is a circle. */
+const leafSize = (kind: StatechartNodeKind, label: string) =>
+  kind === 'history' ? { width: 32, height: 32 } : stateSize(label)
+
 /** A group starts small. ELK makes it as large as its children (`sizes` of the layout). */
 const GROUP_SIZE = { width: 120, height: 60 }
 
@@ -119,13 +123,13 @@ const KIND_NAMES: Record<StatechartNodeKind, string> = {
 /** The accessible name of a node: the label, the kind, and `active` for an active state. */
 function accessibleName(data: StatechartNodeData): string {
   if (data.kind === 'initial') return `start of ${data.path || 'the machine'}`
-  const kind =
-    data.kind === 'history' && data.history === 'deep'
-      ? 'deep history state'
-      : data.region
-        ? 'region'
-        : KIND_NAMES[data.kind]
-  return `${data.label}, ${kind}${data.active ? ', active' : ''}`
+  return `${data.label}, ${kindName(data)}${data.active ? ', active' : ''}`
+}
+
+/** The kind of a node, for its accessible name. */
+function kindName({ kind, history, region }: StatechartNodeData): string {
+  if (kind === 'history' && history === 'deep') return 'deep history state'
+  return region ? 'region' : KIND_NAMES[kind]
 }
 
 /** The classes of a node, for the kind and the active state. */
@@ -147,34 +151,74 @@ function hasTransitions({ on, always, after, invoke }: MachineConfig): boolean {
   return invoke?.some(({ onDone, onError }) => onDone ?? onError) ?? false
 }
 
-/**
- * The nodes and the edges of a machine config (`MachineClass.toConfig()`). The nodes come in
- * document order, each parent before its children. Each node has a size for the layout.
- */
-export function machineGraph(
-  config: MachineConfig,
-  options: MachineGraphOptions = {},
-): StatechartGraph {
-  const [sourcePosition, targetPosition] = SIDES[options.direction ?? 'RIGHT']
-  const nodes: StatechartNode[] = []
-  const edges: StatechartEdge[] = []
-  const ids = new Set<string>()
+/** A transition of a state, with its event for the label and for the interpreter. */
+interface EventTransition {
+  event: string
+  descriptor: string | null
+  transition: TransitionConfig
+}
 
-  const addNode = (
-    id: string,
-    type: StatechartNodeType,
-    data: {
-      label: string
-      path: string
-      kind: StatechartNodeKind
-      region: boolean
-      history?: 'shallow' | 'deep'
-    },
-    size: { width: number; height: number },
-    parentId: string | undefined,
-  ) => {
-    const full: StatechartNodeData = { ...data, active: false }
-    nodes.push({
+/** The transitions of a state for an event, for no event and after a delay, in this order. */
+function timedTransitions({ on, always, after }: StateConfig, id: string): EventTransition[] {
+  const events = Object.entries(on ?? {}).flatMap(([event, list]) =>
+    [list].flat().map(transition => ({ event, descriptor: event, transition })),
+  )
+  const eventless = (always ?? []).map(transition => ({
+    event: 'always',
+    descriptor: null,
+    transition,
+  }))
+  const delayed = Object.entries(after ?? {}).flatMap(([delay, list]) =>
+    [list].flat().map(transition => ({
+      event: /^\d+$/.test(delay) ? `after ${delay}ms` : `after ${delay}`,
+      descriptor: `xstate.after.${delay}.${id}`,
+      transition,
+    })),
+  )
+  return [...events, ...eventless, ...delayed]
+}
+
+/** The transitions at the end of the actors of a state. */
+function actorTransitions({ invoke }: StateConfig, stateId: string): EventTransition[] {
+  return (invoke ?? []).flatMap(({ id: given, onDone, onError }, index) => {
+    const id = given ?? `${stateId}:invocation[${index}]`
+    const ends: EventTransition[] = []
+    if (onDone)
+      ends.push({ event: `done: ${id}`, descriptor: `xstate.done.actor.${id}`, transition: onDone })
+    if (onError)
+      ends.push({
+        event: `error: ${id}`,
+        descriptor: `xstate.error.actor.${id}`,
+        transition: onError,
+      })
+    return ends
+  })
+}
+
+/** What a node is, for `GraphBuilder.addNode`. */
+interface NodeSpec {
+  id: string
+  type: StatechartNodeType
+  data: Omit<StatechartNodeData, 'active'>
+  size: { width: number; height: number }
+  parentId: string | undefined
+}
+
+/** Makes the nodes and the edges of a machine, state by state. */
+class GraphBuilder {
+  readonly nodes: StatechartNode[] = []
+  readonly edges: StatechartEdge[] = []
+  readonly #ids = new Set<string>()
+  readonly #sides: [Position, Position]
+
+  constructor(direction: StatechartDirection) {
+    this.#sides = SIDES[direction]
+  }
+
+  addNode({ id, type, data, size, parentId }: NodeSpec): void {
+    const [sourcePosition, targetPosition] = this.#sides
+    const full = { ...data, active: false } as StatechartNodeData
+    this.nodes.push({
       id,
       type,
       position: { x: 0, y: 0 },
@@ -188,105 +232,100 @@ export function machineGraph(
     })
   }
 
-  const addEdge = (
+  #addEdge(
     source: string,
     target: string,
     data: { event: string; descriptor: string | null; from: string | null; guard?: string },
-  ) => {
+  ): void {
     const label = `${data.event}${data.guard ? ` [${data.guard}]` : ''}`
     const base = `${source}->${target}:${data.event}`
     let id = base
-    for (let n = 2; ids.has(id); n++) id = `${base}#${n}`
-    ids.add(id)
-    edges.push({ id, source, target, type: 'statechart-transition', data: { ...data, label } })
+    for (let n = 2; this.#ids.has(id); n++) id = `${base}#${n}`
+    this.#ids.add(id)
+    this.edges.push({ id, source, target, type: 'statechart-transition', data: { ...data, label } })
   }
 
-  const transitionsOf = (state: StateConfig, path: string) => {
-    const source = path || ANY_MARKER_ID
-    const add = (event: string, descriptor: string | null, transition: TransitionConfig) => {
+  /** An edge for each target of each transition of a state (or of the machine, for `''`). */
+  addTransitions(state: StateConfig, path: string): void {
+    const id = path || ROOT
+    for (const { event, descriptor, transition } of [
+      ...timedTransitions(state, id),
+      ...actorTransitions(state, id),
+    ]) {
       const guard = guardName(transition)
       for (const target of [transition.target ?? []].flat())
-        addEdge(source, target, {
+        this.#addEdge(path || ANY_MARKER_ID, target, {
           event,
           descriptor,
           from: path,
           ...(guard ? { guard } : {}),
         })
     }
-    for (const [event, list] of Object.entries(state.on ?? {}))
-      for (const transition of [list].flat()) add(event, event, transition)
-    for (const transition of state.always ?? []) add('always', null, transition)
-    for (const [delay, list] of Object.entries(state.after ?? {}))
-      for (const transition of [list].flat())
-        add(
-          /^\d+$/.test(delay) ? `after ${delay}ms` : `after ${delay}`,
-          `xstate.after.${delay}.${path || ROOT}`,
-          transition,
-        )
-    ;(state.invoke ?? []).forEach((invoke, index) => {
-      const id = invoke.id ?? `${path || ROOT}:invocation[${index}]`
-      if (invoke.onDone) add(`done: ${id}`, `xstate.done.actor.${id}`, invoke.onDone)
-      if (invoke.onError) add(`error: ${id}`, `xstate.error.actor.${id}`, invoke.onError)
-    })
   }
 
   /** The initial marker of a compound state, and its edge to the initial child. */
-  const initialOf = (state: StateConfig, path: string, parentId: string | undefined) => {
-    const keys = Object.keys(state.states ?? {})
-    const initial = state.initial ?? keys.find(key => state.states?.[key]?.type !== 'history')
+  addInitial(state: StateConfig, path: string): void {
+    const states = Object.entries(state.states ?? {})
+    const initial = state.initial ?? states.find(([, child]) => child.type !== 'history')?.[0]
     if (!initial) return
     const id = initialMarkerId(path)
-    addNode(
+    this.addNode({
       id,
-      'statechart-marker',
-      { label: 'initial', path, kind: 'initial', region: false },
-      { width: 14, height: 14 },
-      parentId,
-    )
-    addEdge(id, path ? `${path}.${initial}` : initial, {
+      type: 'statechart-marker',
+      data: { label: 'initial', path, kind: 'initial', region: false },
+      size: { width: 14, height: 14 },
+      parentId: path || undefined,
+    })
+    this.#addEdge(id, path ? `${path}.${initial}` : initial, {
       event: '',
       descriptor: null,
       from: null,
     })
   }
 
-  const visit = (state: StateConfig, key: string, path: string, parent?: StateConfig) => {
+  /** The node, the edges and the children of a state. */
+  addState(state: StateConfig, key: string, path: string, region: boolean): void {
     const kind = kindOf(state, false)
-    const region = parent?.type === 'parallel'
-    const parentId = path.includes('.') ? path.slice(0, path.lastIndexOf('.')) : undefined
-    const group = Object.keys(state.states ?? {}).length > 0
-    const data = {
-      label: key,
-      path,
-      kind,
-      region,
-      ...(kind === 'history' ? { history: state.history ?? 'shallow' } : {}),
-    }
-    const size = group
-      ? GROUP_SIZE
-      : kind === 'history'
-        ? { width: 32, height: 32 }
-        : stateSize(key)
-    addNode(path, group ? 'statechart-group' : 'statechart-state', data, size, parentId)
-    if (kind === 'compound' && group) initialOf(state, path, path)
-    transitionsOf(state, path)
-    for (const [childKey, child] of Object.entries(state.states ?? {}))
-      visit(child, childKey, `${path}.${childKey}`, state)
+    const children = Object.entries(state.states ?? {})
+    const group = children.length > 0
+    const history = kind === 'history' ? { history: state.history ?? 'shallow' } : {}
+    this.addNode({
+      id: path,
+      type: group ? 'statechart-group' : 'statechart-state',
+      data: { label: key, path, kind, region, ...history },
+      size: group ? GROUP_SIZE : leafSize(kind, key),
+      parentId: path.includes('.') ? path.slice(0, path.lastIndexOf('.')) : undefined,
+    })
+    if (kind === 'compound' && group) this.addInitial(state, path)
+    this.addTransitions(state, path)
+    for (const [childKey, child] of children)
+      this.addState(child, childKey, `${path}.${childKey}`, state.type === 'parallel')
   }
+}
 
+/**
+ * The nodes and the edges of a machine config (`MachineClass.toConfig()`). The nodes come in
+ * document order, each parent before its children. Each node has a size for the layout.
+ */
+export function machineGraph(
+  config: MachineConfig,
+  options: MachineGraphOptions = {},
+): StatechartGraph {
+  const graph = new GraphBuilder(options.direction ?? 'RIGHT')
   // The machine itself is not a node: its states are the top nodes.
-  if (kindOf(config, true) === 'compound') initialOf(config, '', undefined)
+  if (kindOf(config, true) === 'compound') graph.addInitial(config, '')
   if (hasTransitions(config))
-    addNode(
-      ANY_MARKER_ID,
-      'statechart-marker',
-      { label: 'any state', path: '', kind: 'any', region: false },
-      { width: 84, height: 28 },
-      undefined,
-    )
-  transitionsOf(config, '')
-  for (const [key, child] of Object.entries(config.states ?? {})) visit(child, key, key, config)
-  return { nodes, edges }
+    graph.addNode({
+      id: ANY_MARKER_ID,
+      type: 'statechart-marker',
+      data: { label: 'any state', path: '', kind: 'any', region: false },
+      size: { width: 84, height: 28 },
+      parentId: undefined,
+    })
+  graph.addTransitions(config, '')
+  for (const [key, child] of Object.entries(config.states ?? {}))
+    graph.addState(child, key, key, config.type === 'parallel')
+  return { nodes: graph.nodes, edges: graph.edges }
 }
 
 /** The paths of the active states: the leaves of a configuration and all their parents. */
@@ -309,28 +348,32 @@ function matchesEvent(descriptors: string, type: string): boolean {
   })
 }
 
+/** The edges for an event: with its descriptor, or else with no event, or else each edge. */
+function pickEdges(edges: readonly StatechartEdge[], type: string): readonly StatechartEdge[] {
+  const byEvent = edges.filter(edge => {
+    const descriptor = edge.data?.descriptor
+    return typeof descriptor === 'string' && matchesEvent(descriptor, type)
+  })
+  if (byEvent.length > 0) return byEvent
+  const eventless = edges.filter(edge => edge.data?.descriptor === null)
+  return eventless.length > 0 ? eventless : edges
+}
+
 /**
  * The ids of the edges of the transitions that a microstep took. When two edges have the same
  * ends, the event picks one. A transition with no target has no edge.
  */
 export function takenEdgeIds(edges: readonly StatechartEdge[], step: Microstep): string[] {
-  const taken: string[] = []
+  const taken = new Set<string>()
   const type = step.event?.type ?? ''
-  for (const transition of step.transitions) {
-    for (const target of transition.targets) {
-      const candidates = edges.filter(
-        edge => edge.data?.from === transition.source && edge.target === target,
-      )
-      const byEvent = candidates.filter(edge => {
-        const descriptor = edge.data?.descriptor
-        return descriptor !== null && descriptor !== undefined && matchesEvent(descriptor, type)
-      })
-      const eventless = candidates.filter(edge => edge.data?.descriptor === null)
-      const picked = byEvent.length ? byEvent : eventless.length ? eventless : candidates
-      for (const edge of picked) if (!taken.includes(edge.id)) taken.push(edge.id)
+  for (const { source, targets } of step.transitions) {
+    const from = edges.filter(edge => edge.data?.from === source)
+    for (const target of targets) {
+      const candidates = from.filter(edge => edge.target === target)
+      for (const edge of pickEdges(candidates, type)) taken.add(edge.id)
     }
   }
-  return taken
+  return [...taken]
 }
 
 /**
@@ -415,17 +458,15 @@ export function fitHeaders(
 
   /** Fits the children of `parent`, and gives how much taller `parent` gets. */
   const fit = (parent: StatechartNode | undefined): number => {
-    const kids = children.get(parent?.id) ?? []
-    const growth = new Map(kids.map(kid => [kid.id, children.has(kid.id) ? fit(kid) : 0]))
+    const kids = (children.get(parent?.id) ?? []).map(node => ({ node, ...positionOf(node) }))
+    const growth = kids.map(({ node }) => (children.has(node.id) ? fit(node) : 0))
     const top = parent ? header : 0
     let most = 0
-    for (const kid of kids) {
-      const { x, y } = positionOf(kid)
-      let shift = 0
-      for (const other of kids) if (positionOf(other).y < y) shift += growth.get(other.id) ?? 0
-      positions.set(kid.id, { x, y: y + top + shift })
-      most = Math.max(most, shift + (growth.get(kid.id) ?? 0))
-    }
+    kids.forEach(({ node, x, y }, index) => {
+      const shift = growth.reduce((sum, grown, i) => (kids[i]!.y < y ? sum + grown : sum), 0)
+      positions.set(node.id, { x, y: y + top + shift })
+      most = Math.max(most, shift + growth[index]!)
+    })
     if (!parent) return 0
     const size = sizeOf(parent)
     const grown = top + footer + most
@@ -469,6 +510,25 @@ export function withSpans(
 }
 
 /**
+ * The steps of the walk of `acyclicEdges`: a group leads to its initial marker and its regions,
+ * and each edge leads to its target.
+ */
+function stepsOf(
+  nodes: readonly StatechartNode[],
+  edges: readonly StatechartEdge[],
+): Map<string, string[]> {
+  const next = new Map<string, string[]>()
+  const link = (from: string, to: string) => next.set(from, [...(next.get(from) ?? []), to])
+  const ids = new Set(nodes.map(node => node.id))
+  for (const { id, parentId, data } of nodes) {
+    if (!parentId) continue
+    if (data.kind === 'initial' || (data.region && ids.has(parentId))) link(parentId, id)
+  }
+  for (const edge of edges) if (edge.source !== edge.target) link(edge.source, edge.target)
+  return next
+}
+
+/**
  * The edges for the layout, with no cycle: a depth-first walk from the initial markers, in the
  * order of the machine, turns each edge back to a state on its path. So the states come in the
  * order that the machine enters them. A group leads to its initial marker and its regions. A
@@ -478,23 +538,18 @@ export function acyclicEdges(
   nodes: readonly StatechartNode[],
   edges: readonly StatechartEdge[],
 ): StatechartEdge[] {
-  const next = new Map<string, string[]>()
-  const link = (from: string, to: string) => next.set(from, [...(next.get(from) ?? []), to])
-  for (const node of nodes) {
-    if (!node.parentId) continue
-    const marker = node.data.kind === 'initial'
-    const parent = nodes.find(each => each.id === node.parentId)
-    if (marker || (node.data.region && parent)) link(node.parentId, node.id)
-  }
-  for (const edge of edges) if (edge.source !== edge.target) link(edge.source, edge.target)
+  const next = stepsOf(nodes, edges)
   const state = new Map<string, 'open' | 'done'>()
   const back = new Set<string>()
+  const turn = (source: string, target: string) => {
+    for (const edge of edges)
+      if (edge.source === source && edge.target === target) back.add(edge.id)
+  }
   const visit = (id: string) => {
     state.set(id, 'open')
     for (const to of next.get(id) ?? []) {
       const seen = state.get(to)
-      if (seen === 'open')
-        for (const edge of edges) if (edge.source === id && edge.target === to) back.add(edge.id)
+      if (seen === 'open') turn(id, to)
       if (!seen) visit(to)
     }
     state.set(id, 'done')
