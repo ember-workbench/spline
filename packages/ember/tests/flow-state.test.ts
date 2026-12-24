@@ -369,6 +369,19 @@ describe('FlowState: the state of the parts (WI-17)', () => {
     expect(ids.runs).toBe(2)
   })
 
+  it('gives all node ids in the new order when only the order changes', () => {
+    const state = withPane()
+    const [a, b] = [node('a'), node('b')]
+    state.setNodes([a, b])
+    const ids = counted(() => state.allNodeIds())
+    expect(ids.read()).toEqual(['a', 'b'])
+    state.setNodes([b, a])
+    expect(ids.read()).toEqual(['b', 'a'])
+    state.setNodes([b, a])
+    ids.read()
+    expect(ids.runs).toBe(2)
+  })
+
   it('runs a reader of the pane size again when the pane changes', () => {
     const state = new FlowState()
     const pane = counted(() => state.paneSize)

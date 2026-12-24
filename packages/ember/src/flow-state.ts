@@ -155,12 +155,10 @@ export class FlowState<NodeType extends NodeBase = NodeBase, EdgeType extends Ed
   setNodes(nodes: readonly NodeType[]): void {
     this.#bump()
     const updated = this.store.setNodes(nodes)
-    if (updated.size > 0) {
-      const ids = [...this.store.nodeLookup.keys()]
-      if (!sameOrder(ids, this.#allNodeIds)) {
-        this.#allNodeIds = ids
-        dirtyTag(this.#allNodesTag)
-      }
+    const ids = [...this.store.nodeLookup.keys()]
+    if (!sameOrder(ids, this.#allNodeIds)) {
+      this.#allNodeIds = ids
+      dirtyTag(this.#allNodesTag)
     }
     for (const id of updated) {
       if (this.store.nodeLookup.has(id)) {
