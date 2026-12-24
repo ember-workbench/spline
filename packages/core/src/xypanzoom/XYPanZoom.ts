@@ -9,6 +9,7 @@ import {
   type PanZoomTransformOptions,
   type PanZoomUpdateOptions,
   type PanZoomParams,
+  type D3ZoomInstance,
   type PanZoomInstance,
 } from '../types'
 import { clamp, isNumeric } from '../utils'
@@ -127,19 +128,20 @@ export function XYPanZoom({
   const d3DblClickZoomHandler = d3Selection.on('dblclick.zoom')!
   d3ZoomInstance.wheelDelta(wheelDelta)
 
-  async function setTransform(transform: ZoomTransform, options?: PanZoomTransformOptions) {
-    if (d3Selection) {
-      return new Promise<boolean>(resolve => {
-        d3ZoomInstance
-          ?.interpolate(options?.interpolate === 'linear' ? interpolate : interpolateZoom)
-          .transform(
-            getD3Transition(d3Selection, options?.duration, options?.ease, resolve),
-            transform,
-          )
-      })
-    }
+  /** Runs a change of the zoom behaviour, with the interpolation and the transition of `options`. */
+  function run(
+    options: PanZoomTransformOptions | undefined,
+    change: (d3Zoom: D3ZoomInstance, target: ReturnType<typeof getD3Transition>) => void,
+  ) {
+    return new Promise<boolean>(resolve => {
+      const interpolation = options?.interpolate === 'linear' ? interpolate : interpolateZoom
+      const d3Zoom = d3ZoomInstance.interpolate(interpolation)
+      change(d3Zoom, getD3Transition(d3Selection, options?.duration, options?.ease, resolve))
+    })
+  }
 
-    return false
+  async function setTransform(transform: ZoomTransform, options?: PanZoomTransformOptions) {
+    return run(options, (d3Zoom, target) => d3Zoom.transform(target, transform))
   }
 
   /** The handler of the wheel: a pan with `panOnScroll`, or a zoom. */
@@ -266,27 +268,11 @@ export function XYPanZoom({
   }
 
   async function scaleTo(zoom: number, options?: PanZoomTransformOptions) {
-    if (d3Selection) {
-      return new Promise<boolean>(resolve => {
-        d3ZoomInstance
-          ?.interpolate(options?.interpolate === 'linear' ? interpolate : interpolateZoom)
-          .scaleTo(getD3Transition(d3Selection, options?.duration, options?.ease, resolve), zoom)
-      })
-    }
-
-    return false
+    return run(options, (d3Zoom, target) => d3Zoom.scaleTo(target, zoom))
   }
 
   async function scaleBy(factor: number, options?: PanZoomTransformOptions) {
-    if (d3Selection) {
-      return new Promise<boolean>(resolve => {
-        d3ZoomInstance
-          ?.interpolate(options?.interpolate === 'linear' ? interpolate : interpolateZoom)
-          .scaleBy(getD3Transition(d3Selection, options?.duration, options?.ease, resolve), factor)
-      })
-    }
-
-    return false
+    return run(options, (d3Zoom, target) => d3Zoom.scaleBy(target, factor))
   }
 
   function setScaleExtent(scaleExtent: [number, number]) {

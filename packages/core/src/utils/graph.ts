@@ -523,9 +523,7 @@ export function calculateNodePosition<NodeType extends NodeBase>({
 }): { position: XYPosition; positionAbsolute: XYPosition } {
   const node = nodeLookup.get(nodeId)!
   const parentNode = node.parentId ? nodeLookup.get(node.parentId) : undefined
-  const { x: parentX, y: parentY } = parentNode
-    ? parentNode.internals.positionAbsolute
-    : { x: 0, y: 0 }
+  const { x: parentX, y: parentY } = parentNode?.internals.positionAbsolute ?? { x: 0, y: 0 }
 
   const origin = node.origin ?? nodeOrigin
   const extent = getAbsoluteExtent(node, parentNode, onError) ?? (node.extent || nodeExtent)
@@ -538,10 +536,11 @@ export function calculateNodePosition<NodeType extends NodeBase>({
     onError?.('015', errorMessages['error015']())
   }
 
+  const { width = 0, height = 0 } = node.measured
   return {
     position: {
-      x: positionAbsolute.x - parentX + (node.measured.width ?? 0) * origin[0],
-      y: positionAbsolute.y - parentY + (node.measured.height ?? 0) * origin[1],
+      x: positionAbsolute.x - parentX + width * origin[0],
+      y: positionAbsolute.y - parentY + height * origin[1],
     },
     positionAbsolute,
   }

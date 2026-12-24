@@ -18,6 +18,8 @@ import {
   type NodeBase,
   type EdgeBase,
   type InternalNodeBase,
+  type Transform,
+  type XYPosition,
 } from '../types'
 
 import { getClosestHandle, isConnectionValid, getHandleType, getHandle } from './utils'
@@ -30,198 +32,190 @@ import {
 
 const alwaysValid = () => true
 
-function onPointerDown<NodeType extends NodeBase = NodeBase, EdgeType extends EdgeBase = EdgeBase>(
-  event: MouseEvent | TouchEvent,
-  {
-    connectionMode,
-    connectionRadius,
-    handleId,
-    nodeId,
-    edgeUpdaterType,
-    isTarget,
-    domNode,
-    nodeLookup,
-    lib,
-    autoPanOnConnect,
-    flowId,
-    panBy,
-    cancelConnection,
-    onConnectStart,
-    onConnect,
-    onConnectEnd,
-    isValidConnection = alwaysValid,
-    onReconnectEnd,
-    updateConnection,
-    getTransform,
-    getFromHandle,
-    autoPanSpeed,
-    dragThreshold = 1,
-    handleDomNode,
-  }: OnPointerDownParams<NodeType, EdgeType>,
-) {
+type PointerInput = MouseEvent | TouchEvent
+
+const MOVE_EVENTS = ['mousemove', 'touchmove']
+const UP_EVENTS = ['mouseup', 'touchend']
+
+/** A connection in progress, from the pointer down on a handle to the pointer up. */
+class ConnectionDrag<NodeType extends NodeBase, EdgeType extends EdgeBase> {
+  readonly #event: PointerInput
+  readonly #params: OnPointerDownParams<NodeType, EdgeType>
+  readonly #containerBounds: DOMRect
   // when xyflow is used inside a shadow root we can't use document
-  const doc = getHostForElement(event.target)
-  let autoPanId = 0
-  let closestHandle: HandleBounds | null
+  readonly #doc: Document | ShadowRoot
+  // Stays the same for all consecutive pointermove events
+  readonly #fromHandle: HandleBounds
+  #previousConnection: ConnectionInProgress<InternalNodeBase<NodeType>>
+  #position: XYPosition
+  #isStarted = false
+  #autoPanId = 0
+  #autoPanStarted = false
+  #closestHandle: HandleBounds | null = null
+  #connection: Connection | null = null
+  #isValid: boolean | null = false
+  #resultHandleDomNode: Element | null = null
 
-  const { x, y } = getEventPosition(event)
-  const handleType = getHandleType(edgeUpdaterType, handleDomNode)
-  const containerBounds = domNode?.getBoundingClientRect()
-  let connectionStarted = false
+  constructor(
+    event: PointerInput,
+    params: OnPointerDownParams<NodeType, EdgeType>,
+    fromHandle: HandleBounds,
+    containerBounds: DOMRect,
+  ) {
+    this.#event = event
+    this.#params = params
+    this.#doc = getHostForElement(event.target)
+    this.#containerBounds = containerBounds
+    this.#fromHandle = fromHandle
+    this.#position = getEventPosition(event, containerBounds)
 
-  if (!containerBounds || !handleType) {
-    return
+    const fromNode = params.nodeLookup.get(params.nodeId)!
+    this.#previousConnection = {
+      inProgress: true,
+      isValid: null,
+
+      from: getHandlePosition(fromNode, fromHandle, Position.Left, true),
+      fromHandle,
+      fromPosition: fromHandle.position,
+      fromNode,
+
+      to: this.#position,
+      toHandle: null,
+      toPosition: oppositePosition[fromHandle.position],
+      toNode: null,
+      pointer: this.#position,
+    }
   }
 
-  const fromHandleInternal = getHandle(nodeId, handleType, handleId, nodeLookup, connectionMode)
-  if (!fromHandleInternal) {
-    return
+  start() {
+    if (this.#params.dragThreshold === 0) {
+      this.#startConnection()
+    }
+
+    MOVE_EVENTS.forEach(type => this.#doc.addEventListener(type, this.#onPointerMove))
+    UP_EVENTS.forEach(type => this.#doc.addEventListener(type, this.#onPointerUp))
   }
 
-  let position = getEventPosition(event, containerBounds)
-  let autoPanStarted = false
-  let connection: Connection | null = null
-  let isValid: boolean | null = false
-  let resultHandleDomNode: Element | null = null
+  #startConnection() {
+    const { updateConnection, onConnectStart, nodeId, handleId } = this.#params
+    this.#isStarted = true
+    updateConnection(this.#previousConnection)
+    onConnectStart?.(this.#event, { nodeId, handleId, handleType: this.#fromHandle.type })
+  }
 
   // when the user is moving the mouse close to the edge of the canvas while connecting we move the canvas
-  function autoPan(): void {
-    if (!autoPanOnConnect || !containerBounds) {
+  #autoPan = (): void => {
+    const { autoPanOnConnect, autoPanSpeed, panBy } = this.#params
+    if (!autoPanOnConnect) {
       return
     }
-    const [x, y] = calcAutoPan(position, containerBounds, autoPanSpeed)
+    const [x, y] = calcAutoPan(this.#position, this.#containerBounds, autoPanSpeed)
 
     void panBy({ x, y })
-    autoPanId = requestAnimationFrame(autoPan)
+    this.#autoPanId = requestAnimationFrame(this.#autoPan)
   }
 
-  // Stays the same for all consecutive pointermove events
-  const fromHandle: HandleBounds = {
-    ...fromHandleInternal,
-    nodeId,
-    type: handleType,
-    position: fromHandleInternal.position,
-  }
-
-  const fromInternalNode = nodeLookup.get(nodeId)!
-  const from = getHandlePosition(fromInternalNode, fromHandle, Position.Left, true)
-
-  let previousConnection: ConnectionInProgress<InternalNodeBase<NodeType>> = {
-    inProgress: true,
-    isValid: null,
-
-    from,
-    fromHandle,
-    fromPosition: fromHandle.position,
-    fromNode: fromInternalNode,
-
-    to: position,
-    toHandle: null,
-    toPosition: oppositePosition[fromHandle.position],
-    toNode: null,
-    pointer: position,
-  }
-
-  function startConnection() {
-    connectionStarted = true
-    updateConnection(previousConnection)
-    onConnectStart?.(event, { nodeId, handleId, handleType })
-  }
-
-  if (dragThreshold === 0) {
-    startConnection()
-  }
-
-  function crossesThreshold(event: MouseEvent | TouchEvent) {
-    const { x: evtX, y: evtY } = getEventPosition(event)
-    const dx = evtX - x
-    const dy = evtY - y
+  #crossesThreshold(event: PointerInput) {
+    const { dragThreshold = 1 } = this.#params
+    const start = getEventPosition(this.#event)
+    const { x, y } = getEventPosition(event)
+    const dx = x - start.x
+    const dy = y - start.y
     return dx * dx + dy * dy > dragThreshold * dragThreshold
   }
 
-  function onPointerMove(event: MouseEvent | TouchEvent) {
-    if (!connectionStarted) {
-      if (!crossesThreshold(event)) {
+  #onPointerMove = (domEvent: Event) => {
+    const event = domEvent as PointerInput
+    if (!this.#isStarted) {
+      if (!this.#crossesThreshold(event)) {
         return
       }
 
-      startConnection()
+      this.#startConnection()
     }
 
-    if (!getFromHandle() || !fromHandle) {
-      onPointerUp(event)
+    const { getFromHandle, getTransform, updateConnection } = this.#params
+    if (!getFromHandle()) {
+      this.#onPointerUp(event)
       return
     }
 
     const transform = getTransform()
-    position = getEventPosition(event, containerBounds)
-    closestHandle = getClosestHandle(
-      pointToRendererPoint(position, transform, false, [1, 1]),
+    const toHandle = this.#findTarget(event, transform)
+    const newConnection = this.#getConnection(toHandle, transform)
+
+    updateConnection(newConnection)
+    this.#previousConnection = newConnection
+  }
+
+  /** Finds the handle under or near the pointer, and keeps the connection to it. */
+  #findTarget(event: PointerInput, transform: Transform): HandleBounds | null {
+    const { nodeId, handleId, isTarget, connectionRadius, nodeLookup, ...params } = this.#params
+    this.#position = getEventPosition(event, this.#containerBounds)
+    this.#closestHandle = getClosestHandle(
+      pointToRendererPoint(this.#position, transform, false, [1, 1]),
       connectionRadius,
       nodeLookup,
-      fromHandle,
+      this.#fromHandle,
     )
 
-    if (!autoPanStarted) {
-      autoPan()
-      autoPanStarted = true
+    if (!this.#autoPanStarted) {
+      this.#autoPan()
+      this.#autoPanStarted = true
     }
 
     const result = isValidHandle(event, {
-      handle: closestHandle,
-      connectionMode,
+      ...params,
+      nodeLookup,
+      handle: this.#closestHandle,
       fromNodeId: nodeId,
       fromHandleId: handleId,
       fromType: isTarget ? 'target' : 'source',
-      isValidConnection,
-      doc,
-      lib,
-      flowId,
-      nodeLookup,
+      doc: this.#doc,
     })
 
-    resultHandleDomNode = result.handleDomNode
-    connection = result.connection
-    isValid = isConnectionValid(!!closestHandle, result.isValid)
-
-    const fromInternalNode = nodeLookup.get(nodeId)
-    const from = fromInternalNode
-      ? getHandlePosition(fromInternalNode, fromHandle, Position.Left, true)
-      : previousConnection.from
-
-    const { toHandle } = result
-    const newConnection = {
-      ...previousConnection,
-      from,
-      isValid,
-      to:
-        toHandle && isValid
-          ? rendererPointToPoint({ x: toHandle.x, y: toHandle.y }, transform)
-          : position,
-      toHandle,
-      toPosition: isValid && toHandle ? toHandle.position : oppositePosition[fromHandle.position],
-      toNode: toHandle ? nodeLookup.get(toHandle.nodeId)! : null,
-      pointer: position,
-    }
-
-    updateConnection(newConnection)
-    previousConnection = newConnection
+    this.#resultHandleDomNode = result.handleDomNode
+    this.#connection = result.connection
+    this.#isValid = isConnectionValid(!!this.#closestHandle, result.isValid)
+    return result.toHandle
   }
 
-  function endConnection(event: MouseEvent | TouchEvent) {
-    if ((closestHandle || resultHandleDomNode) && connection && isValid) {
-      onConnect?.(connection)
+  /** The connection to a handle, or to the pointer. */
+  #getConnection(toHandle: HandleBounds | null, transform: Transform) {
+    const { nodeId, nodeLookup } = this.#params
+    const fromNode = nodeLookup.get(nodeId)
+    const target = this.#isValid ? toHandle : null
+
+    return {
+      ...this.#previousConnection,
+      from: fromNode
+        ? getHandlePosition(fromNode, this.#fromHandle, Position.Left, true)
+        : this.#previousConnection.from,
+      isValid: this.#isValid,
+      to: target ? rendererPointToPoint({ x: target.x, y: target.y }, transform) : this.#position,
+      toHandle,
+      toPosition: target ? target.position : oppositePosition[this.#fromHandle.position],
+      toNode: toHandle ? nodeLookup.get(toHandle.nodeId)! : null,
+      pointer: this.#position,
+    }
+  }
+
+  #endConnection(event: PointerInput) {
+    const { onConnect, onConnectEnd, onReconnectEnd, edgeUpdaterType, getTransform } = this.#params
+    const hasHandle = this.#closestHandle || this.#resultHandleDomNode
+    if (hasHandle && this.#connection && this.#isValid) {
+      onConnect?.(this.#connection)
     }
 
     /*
      * it's important to get a fresh reference from the store here
      * in order to get the latest state of onConnectEnd
      */
-    const { inProgress: _inProgress, ...connectionState } = previousConnection
+    const { inProgress: _inProgress, ...connectionState } = this.#previousConnection
     const finalConnectionState = {
       ...connectionState,
-      to: pointToRendererPoint(previousConnection.to, getTransform()),
-      toPosition: previousConnection.toHandle ? previousConnection.toPosition : null,
+      to: pointToRendererPoint(connectionState.to, getTransform()),
+      toPosition: connectionState.toHandle ? connectionState.toPosition : null,
     }
 
     onConnectEnd?.(event, finalConnectionState)
@@ -231,35 +225,49 @@ function onPointerDown<NodeType extends NodeBase = NodeBase, EdgeType extends Ed
     }
   }
 
-  function onPointerUp(event: MouseEvent | TouchEvent) {
+  #onPointerUp = (domEvent: Event) => {
+    const event = domEvent as PointerInput
     // Prevent multi-touch aborting connection
     if ('touches' in event && event.touches.length > 0) {
       return
     }
 
-    if (connectionStarted) {
-      endConnection(event)
+    if (this.#isStarted) {
+      this.#endConnection(event)
     }
 
+    const { cancelConnection } = this.#params
     cancelConnection()
-    cancelAnimationFrame(autoPanId)
-    autoPanStarted = false
-    isValid = false
-    connection = null
-    resultHandleDomNode = null
+    cancelAnimationFrame(this.#autoPanId)
+    this.#autoPanStarted = false
+    this.#isValid = false
+    this.#connection = null
+    this.#resultHandleDomNode = null
 
-    doc.removeEventListener('mousemove', onPointerMove as EventListener)
-    doc.removeEventListener('mouseup', onPointerUp as EventListener)
+    MOVE_EVENTS.forEach(type => this.#doc.removeEventListener(type, this.#onPointerMove))
+    UP_EVENTS.forEach(type => this.#doc.removeEventListener(type, this.#onPointerUp))
+  }
+}
 
-    doc.removeEventListener('touchmove', onPointerMove as EventListener)
-    doc.removeEventListener('touchend', onPointerUp as EventListener)
+function onPointerDown<NodeType extends NodeBase = NodeBase, EdgeType extends EdgeBase = EdgeBase>(
+  event: PointerInput,
+  params: OnPointerDownParams<NodeType, EdgeType>,
+) {
+  const { connectionMode, handleId, nodeId, nodeLookup } = params
+  const type = getHandleType(params.edgeUpdaterType, params.handleDomNode)
+  const containerBounds = params.domNode?.getBoundingClientRect()
+
+  if (!containerBounds || !type) {
+    return
   }
 
-  doc.addEventListener('mousemove', onPointerMove as EventListener)
-  doc.addEventListener('mouseup', onPointerUp as EventListener)
+  const handle = getHandle(nodeId, type, handleId, nodeLookup, connectionMode)
+  if (!handle) {
+    return
+  }
 
-  doc.addEventListener('touchmove', onPointerMove as EventListener)
-  doc.addEventListener('touchend', onPointerUp as EventListener)
+  const fromHandle = { ...handle, nodeId, type }
+  new ConnectionDrag(event, { ...params }, fromHandle, containerBounds).start()
 }
 
 /**

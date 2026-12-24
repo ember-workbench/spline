@@ -247,6 +247,12 @@ function parsePadding(padding: PaddingWithUnit, viewport: number): number {
   return 0
 }
 
+type PaddingSide = PaddingWithUnit | undefined
+
+/** Parses the paddings of two opposite sides. A side with no padding gets the padding of its axis. */
+const parseSides = (sides: [PaddingSide, PaddingSide], axis: PaddingSide, viewport: number) =>
+  sides.map(side => parsePadding(side ?? axis ?? 0, viewport))
+
 /**
  * Parses the paddings to an object with top, right, bottom, left, x and y paddings
  * @internal
@@ -274,12 +280,8 @@ function parsePaddings(
   }
 
   if (typeof padding === 'object') {
-    const x = padding.x ?? 0
-    const y = padding.y ?? 0
-    const top = parsePadding(padding.top ?? y, height)
-    const bottom = parsePadding(padding.bottom ?? y, height)
-    const left = parsePadding(padding.left ?? x, width)
-    const right = parsePadding(padding.right ?? x, width)
+    const [top, bottom] = parseSides([padding.top, padding.bottom], padding.y, height)
+    const [left, right] = parseSides([padding.left, padding.right], padding.x, width)
     return { top, right, bottom, left, x: left + right, y: top + bottom }
   }
 
@@ -470,14 +472,19 @@ function isInvisible(element: Element): boolean {
   return width === 0 && height === 0
 }
 
+/** The first visible element of a selector, or null. */
+function findVisible(selector: string): Element | null {
+  const element = document.querySelector(selector)
+  return element?.isConnected && !isInvisible(element) ? element : null
+}
+
 export function isAttributionVisible(library: string) {
   if (typeof document === 'undefined') return true
 
-  const pane = document.querySelector(`.${library}-flow__pane`)
-  if (!pane || !pane.isConnected || isInvisible(pane)) return true
+  const pane = findVisible(`.${library}-flow__pane`)
+  if (!pane) return true
   const { width, height } = getComputedStyle(pane)
   if (width === '0' && height === '0') return true
 
-  const attr = document.querySelector(`.${library}-flow__attribution`)
-  return !!attr && attr.isConnected && !isInvisible(attr)
+  return findVisible(`.${library}-flow__attribution`) !== null
 }

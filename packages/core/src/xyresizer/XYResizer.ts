@@ -183,14 +183,6 @@ function getChildNodes(
   return { childNodes, childExtent }
 }
 
-/** The axes of a resize that changed. A position changes only with its size. */
-function getChangedAxes(next: PrevValues, prev: PrevValues) {
-  const width = next.width !== prev.width
-  const height = next.height !== prev.height
-
-  return { width, height, x: next.x !== prev.x && width, y: next.y !== prev.y && height }
-}
-
 /** The new size of a node, on the axis that `resizeDirection` allows. */
 function getSizeChange(
   next: PrevValues,
@@ -203,219 +195,221 @@ function getSizeChange(
   }
 }
 
-export function XYResizer({
-  domNode,
-  nodeId,
-  getStoreItems,
-  onChange,
-  onEnd,
-}: XYResizerParams): XYResizerInstance {
-  const selection = select(domNode)
+/** The resize of one node: its state between the start and the end of a drag. */
+class ResizeDrag {
+  readonly #params: Omit<XYResizerParams, 'domNode'>
+  readonly #options: XYResizerUpdateParams
+  readonly #controlDirection: ReturnType<typeof getControlDirection>
+  #prevValues = { ...initPrevValues }
+  #startValues = { ...initStartValues }
+  #node: InternalNodeBase | undefined = undefined
+  #containerBounds: DOMRect | null = null
+  #childNodes: XYResizerChildChange[] = []
+  #parentNode: InternalNodeBase | undefined = undefined // Needed to fix expandParent
+  #nodeExtent: CoordinateExtent | undefined = undefined
+  #childExtent: CoordinateExtent | undefined = undefined
 
-  let params = {
-    controlDirection: getControlDirection('bottom-right'),
-    boundaries: {
-      minWidth: 0,
-      minHeight: 0,
-      maxWidth: Number.MAX_VALUE,
-      maxHeight: Number.MAX_VALUE,
-    },
-    resizeDirection: undefined as ResizeControlDirection | undefined,
-    keepAspectRatio: false,
+  constructor(params: Omit<XYResizerParams, 'domNode'>, options: XYResizerUpdateParams) {
+    this.#params = params
+    this.#options = options
+    this.#controlDirection = getControlDirection(options.controlPosition)
   }
 
-  function update({
-    controlPosition,
-    boundaries,
-    keepAspectRatio,
-    resizeDirection,
-    onResizeStart,
-    onResize,
-    onResizeEnd,
-    shouldResize,
-  }: XYResizerUpdateParams) {
-    let prevValues = { ...initPrevValues }
-    let startValues = { ...initStartValues }
+  onStart = (event: ResizeDragEvent) => {
+    const { nodeId, getStoreItems } = this.#params
+    const items = getStoreItems()
+    const { nodeLookup, paneDomNode } = items
+    const node = nodeLookup.get(nodeId)
+    this.#node = node
 
-    params = {
-      boundaries,
-      resizeDirection,
-      keepAspectRatio,
-      controlDirection: getControlDirection(controlPosition),
+    if (!node) {
+      return
     }
 
-    let node: InternalNodeBase | undefined = undefined
-    let containerBounds: DOMRect | null = null
-    let childNodes: XYResizerChildChange[] = []
-    let parentNode: InternalNodeBase | undefined = undefined // Needed to fix expandParent
-    let nodeExtent: CoordinateExtent | undefined = undefined
-    let childExtent: CoordinateExtent | undefined = undefined
+    this.#containerBounds = paneDomNode?.getBoundingClientRect() ?? null
+    const { xSnapped, ySnapped } = this.#getPointer(event, items)
+
+    this.#prevValues = getStartValues(node, nodeLookup, node.origin ?? items.nodeOrigin)
+    this.#startValues = {
+      ...this.#prevValues,
+      pointerX: xSnapped,
+      pointerY: ySnapped,
+      aspectRatio: this.#prevValues.width / this.#prevValues.height,
+    }
+
+    this.#parentNode = getLimitingParent(node, nodeLookup)
+    this.#nodeExtent = getNodeExtent(node, this.#parentNode)
 
     /*
-     * when top/left changes, correct the relative positions of child nodes
-     * so that they stay in the same position
+     * Collect all child nodes to correct their relative positions when top/left changes
+     * Determine largest minimal extent the parent node is allowed to resize to
      */
-    function moveChildNodes(next: PrevValues, prev: PrevValues, nodeOrigin: NodeOrigin) {
-      const xChange = next.x - prev.x
-      const yChange = next.y - prev.y
+    const children = getChildNodes(node, nodeId, nodeLookup, this.#prevValues)
+    this.#childNodes = children.childNodes
+    this.#childExtent = children.childExtent
 
-      for (const childNode of childNodes) {
-        childNode.position = {
-          x: childNode.position.x - xChange + nodeOrigin[0] * (next.width - prev.width),
-          y: childNode.position.y - yChange + nodeOrigin[1] * (next.height - prev.height),
-        }
-      }
-    }
-
-    /** Keeps the node at the top left limit of a parent that expands. */
-    function keepInParent({ x, y, width = 0, height = 0 }: XYResizerChange, origin: NodeOrigin) {
-      const xLimit = origin[0] * width
-      if (x && x < xLimit) {
-        prevValues.x = xLimit
-        startValues.x = startValues.x - (x - xLimit)
-      }
-
-      const yLimit = origin[1] * height
-      if (y && y < yLimit) {
-        prevValues.y = yLimit
-        startValues.y = startValues.y - (y - yLimit)
-      }
-    }
-
-    const dragHandler = drag<HTMLDivElement, unknown>()
-      .on('start', (event: ResizeDragEvent) => {
-        const { nodeLookup, transform, snapGrid, snapToGrid, nodeOrigin, paneDomNode } =
-          getStoreItems()
-        node = nodeLookup.get(nodeId)
-
-        if (!node) {
-          return
-        }
-
-        containerBounds = paneDomNode?.getBoundingClientRect() ?? null
-        const { xSnapped, ySnapped } = getPointerPosition(event.sourceEvent, {
-          transform,
-          snapGrid,
-          snapToGrid,
-          containerBounds,
-        })
-
-        prevValues = getStartValues(node, nodeLookup, node.origin ?? nodeOrigin)
-
-        startValues = {
-          ...prevValues,
-          pointerX: xSnapped,
-          pointerY: ySnapped,
-          aspectRatio: prevValues.width / prevValues.height,
-        }
-
-        parentNode = getLimitingParent(node, nodeLookup)
-        nodeExtent = getNodeExtent(node, parentNode)
-
-        /*
-         * Collect all child nodes to correct their relative positions when top/left changes
-         * Determine largest minimal extent the parent node is allowed to resize to
-         */
-        const children = getChildNodes(node, nodeId, nodeLookup, prevValues)
-        childNodes = children.childNodes
-        childExtent = children.childExtent
-
-        onResizeStart?.(event, { ...prevValues })
-      })
-      .on('drag', (event: ResizeDragEvent) => {
-        const { transform, snapGrid, snapToGrid, nodeOrigin: storeNodeOrigin } = getStoreItems()
-        const pointerPosition = getPointerPosition(event.sourceEvent, {
-          transform,
-          snapGrid,
-          snapToGrid,
-          containerBounds,
-        })
-
-        const childChanges: XYResizerChildChange[] = []
-
-        if (!node) {
-          return
-        }
-
-        const lastValues = { ...prevValues }
-        const change: XYResizerChange = {}
-        const nodeOrigin = node.origin ?? storeNodeOrigin
-
-        const nextValues = getDimensionsAfterResize(
-          startValues,
-          params.controlDirection,
-          pointerPosition,
-          params.boundaries,
-          params.keepAspectRatio,
-          nodeOrigin,
-          nodeExtent,
-          childExtent,
-        )
-
-        const changed = getChangedAxes(nextValues, lastValues)
-
-        if (!changed.width && !changed.height) {
-          return
-        }
-
-        const lastValid = {
-          startX: startValues.x,
-          startY: startValues.y,
-          positions: childNodes.map(child => ({ ...child.position })),
-        }
-
-        if (changed.x || changed.y || nodeOrigin[0] === 1 || nodeOrigin[1] === 1) {
-          change.x = changed.x ? nextValues.x : lastValues.x
-          change.y = changed.y ? nextValues.y : lastValues.y
-
-          prevValues.x = change.x
-          prevValues.y = change.y
-
-          moveChildNodes(nextValues, lastValues, nodeOrigin)
-          childChanges.push(...childNodes)
-        }
-
-        Object.assign(change, getSizeChange(nextValues, lastValues, params.resizeDirection))
-        prevValues.width = change.width!
-        prevValues.height = change.height!
-
-        // Fix expandParent when resizing from top/left
-        if (parentNode && node.expandParent) {
-          keepInParent(change, nodeOrigin)
-        }
-
-        const direction = getResizeDirection({
-          width: prevValues.width,
-          prevWidth: lastValues.width,
-          height: prevValues.height,
-          prevHeight: lastValues.height,
-          affectsX: params.controlDirection.affectsX,
-          affectsY: params.controlDirection.affectsY,
-        })
-
-        const resizeValues = { ...prevValues, direction }
-
-        const callResize = shouldResize?.(event, resizeValues)
-
-        if (callResize === false) {
-          prevValues = lastValues
-          startValues.x = lastValid.startX
-          startValues.y = lastValid.startY
-          childNodes.forEach((child, i) => {
-            child.position = lastValid.positions[i]
-          })
-          return
-        }
-
-        onResize?.(event, resizeValues)
-        onChange(change, childChanges)
-      })
-      .on('end', (event: ResizeDragEvent) => {
-        onResizeEnd?.(event, { ...prevValues })
-        onEnd?.({ ...prevValues })
-      })
-    selection.call(dragHandler)
+    const { onResizeStart } = this.#options
+    onResizeStart?.(event, { ...this.#prevValues })
   }
+
+  onDrag = (event: ResizeDragEvent) => {
+    const { getStoreItems, onChange } = this.#params
+    const items = getStoreItems()
+    const pointerPosition = this.#getPointer(event, items)
+
+    if (!this.#node) {
+      return
+    }
+
+    const lastValues = { ...this.#prevValues }
+    const nodeOrigin = this.#node.origin ?? items.nodeOrigin
+    const nextValues = getDimensionsAfterResize(
+      this.#startValues,
+      this.#controlDirection,
+      pointerPosition,
+      this.#options.boundaries,
+      this.#options.keepAspectRatio,
+      nodeOrigin,
+      this.#nodeExtent,
+      this.#childExtent,
+    )
+
+    if (nextValues.width === lastValues.width && nextValues.height === lastValues.height) {
+      return
+    }
+
+    const undo = this.#getUndo(lastValues)
+    const { change, childChanges } = this.#applyChange(nextValues, lastValues, nodeOrigin)
+
+    // Fix expandParent when resizing from top/left
+    if (this.#parentNode && this.#node.expandParent) {
+      this.#keepInParent(change, nodeOrigin)
+    }
+
+    const { shouldResize, onResize } = this.#options
+    const resizeValues = { ...this.#prevValues, direction: this.#getDirection(lastValues) }
+
+    if (shouldResize?.(event, resizeValues) === false) {
+      undo()
+      return
+    }
+
+    onResize?.(event, resizeValues)
+    onChange(change, childChanges)
+  }
+
+  onEnd = (event: ResizeDragEvent) => {
+    const { onEnd } = this.#params
+    const { onResizeEnd } = this.#options
+    onResizeEnd?.(event, { ...this.#prevValues })
+    onEnd?.({ ...this.#prevValues })
+  }
+
+  #getPointer(event: ResizeDragEvent, items: ReturnType<XYResizerParams['getStoreItems']>) {
+    const { transform, snapGrid, snapToGrid } = items
+    return getPointerPosition(event.sourceEvent, {
+      transform,
+      snapGrid,
+      snapToGrid,
+      containerBounds: this.#containerBounds,
+    })
+  }
+
+  /** Keeps the values of now. The function puts them back, when the app refuses a resize. */
+  #getUndo(lastValues: PrevValues) {
+    const { x, y } = this.#startValues
+    const positions = this.#childNodes.map(child => ({ ...child.position }))
+
+    return () => {
+      this.#prevValues = lastValues
+      this.#startValues.x = x
+      this.#startValues.y = y
+      this.#childNodes.forEach((child, i) => {
+        child.position = positions[i]
+      })
+    }
+  }
+
+  /** Writes the new position and size, and gives them as changes of the node and its children. */
+  #applyChange(next: PrevValues, last: PrevValues, nodeOrigin: NodeOrigin) {
+    const change: XYResizerChange = {}
+    const childChanges: XYResizerChildChange[] = []
+    // A position changes only with its size.
+    const isXChange = next.x !== last.x && next.width !== last.width
+    const isYChange = next.y !== last.y && next.height !== last.height
+
+    if (isXChange || isYChange || nodeOrigin[0] === 1 || nodeOrigin[1] === 1) {
+      change.x = isXChange ? next.x : last.x
+      change.y = isYChange ? next.y : last.y
+
+      this.#moveChildNodes(next, last, nodeOrigin)
+      childChanges.push(...this.#childNodes)
+    }
+
+    Object.assign(change, getSizeChange(next, last, this.#options.resizeDirection))
+    Object.assign(this.#prevValues, change)
+
+    return { change, childChanges }
+  }
+
+  /*
+   * when top/left changes, correct the relative positions of child nodes
+   * so that they stay in the same position
+   */
+  #moveChildNodes(next: PrevValues, last: PrevValues, nodeOrigin: NodeOrigin) {
+    const xChange = next.x - last.x
+    const yChange = next.y - last.y
+
+    for (const childNode of this.#childNodes) {
+      childNode.position = {
+        x: childNode.position.x - xChange + nodeOrigin[0] * (next.width - last.width),
+        y: childNode.position.y - yChange + nodeOrigin[1] * (next.height - last.height),
+      }
+    }
+  }
+
+  /** Keeps the node at the top left limit of a parent that expands. */
+  #keepInParent({ x, y, width = 0, height = 0 }: XYResizerChange, nodeOrigin: NodeOrigin) {
+    const xLimit = nodeOrigin[0] * width
+    if (x && x < xLimit) {
+      this.#prevValues.x = xLimit
+      this.#startValues.x = this.#startValues.x - (x - xLimit)
+    }
+
+    const yLimit = nodeOrigin[1] * height
+    if (y && y < yLimit) {
+      this.#prevValues.y = yLimit
+      this.#startValues.y = this.#startValues.y - (y - yLimit)
+    }
+  }
+
+  #getDirection(lastValues: PrevValues) {
+    const { affectsX, affectsY } = this.#controlDirection
+    return getResizeDirection({
+      width: this.#prevValues.width,
+      prevWidth: lastValues.width,
+      height: this.#prevValues.height,
+      prevHeight: lastValues.height,
+      affectsX,
+      affectsY,
+    })
+  }
+}
+
+export function XYResizer({ domNode, ...params }: XYResizerParams): XYResizerInstance {
+  const selection = select(domNode)
+
+  function update(options: XYResizerUpdateParams) {
+    const resize = new ResizeDrag(params, { ...options })
+
+    selection.call(
+      drag<HTMLDivElement, unknown>()
+        .on('start', resize.onStart)
+        .on('drag', resize.onDrag)
+        .on('end', resize.onEnd),
+    )
+  }
+
   function destroy() {
     selection.on('.drag', null)
   }

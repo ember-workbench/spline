@@ -57,10 +57,6 @@ export function areConnectionMapsEqual(
     return false
   }
 
-  if (!a.size && !b.size) {
-    return true
-  }
-
   for (const [key, connection] of a) {
     if (b.get(key) !== connection) {
       return false

@@ -88,16 +88,11 @@ export function getClosestHandle(
     }
   }
 
-  if (!closestHandles.length) {
-    return null
-  }
   // when multiple handles overlay each other we prefer the opposite handle
-  if (closestHandles.length > 1) {
-    const oppositeHandleType = fromHandle.type === 'source' ? 'target' : 'source'
-    return closestHandles.find(handle => handle.type === oppositeHandleType) ?? closestHandles[0]
-  }
-
-  return closestHandles[0]
+  const oppositeHandleType = fromHandle.type === 'source' ? 'target' : 'source'
+  return (
+    closestHandles.find(handle => handle.type === oppositeHandleType) ?? closestHandles[0] ?? null
+  )
 }
 
 // skillsaw-exempt CQ-PARAM: an exported function of the port, with the parameters of upstream

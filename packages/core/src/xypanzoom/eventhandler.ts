@@ -403,18 +403,20 @@ export function createPanZoomEndHandler({
 
     onDraggingChange(false)
 
-    if (onPanZoomEnd) {
-      const viewport = transformToViewport(event.transform)
-      zoomPanValues.prevViewport = viewport
-
-      clearTimeout(zoomPanValues.timerId)
-      zoomPanValues.timerId = setTimeout(
-        () => {
-          onPanZoomEnd?.(event.sourceEvent as MouseEvent | TouchEvent, viewport)
-        },
-        // we need a setTimeout for panOnScroll to suppress multiple end events fired during scroll
-        panOnScroll ? 150 : 0,
-      )
+    if (!onPanZoomEnd) {
+      return
     }
+
+    const viewport = transformToViewport(event.transform)
+    zoomPanValues.prevViewport = viewport
+
+    clearTimeout(zoomPanValues.timerId)
+    zoomPanValues.timerId = setTimeout(
+      () => {
+        onPanZoomEnd(event.sourceEvent as MouseEvent | TouchEvent, viewport)
+      },
+      // we need a setTimeout for panOnScroll to suppress multiple end events fired during scroll
+      panOnScroll ? 150 : 0,
+    )
   }
 }

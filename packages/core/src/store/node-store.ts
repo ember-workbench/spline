@@ -59,6 +59,10 @@ export type NodeMeasurement = {
   force?: boolean
 }
 
+/** What the z of a node grows by when the user selects it. */
+const selectedZ = (elevate: boolean, zIndexMode: ZIndexMode) =>
+  elevate && !isManualZIndexMode(zIndexMode) ? SELECTED_NODE_Z : 0
+
 const isSameSize = (a: Partial<Dimensions>, b: Dimensions) =>
   a.width === b.width && a.height === b.height
 
@@ -89,13 +93,20 @@ export class NodeStore<NodeType extends NodeBase = NodeBase> {
   #moved: Set<string> | null = null
 
   constructor(options: NodeStoreOptions<NodeType> = {}) {
-    this.#nodeOrigin = options.nodeOrigin ?? [0, 0]
-    this.#nodeExtent = options.nodeExtent ?? infiniteExtent
-    this.#zIndexMode = options.zIndexMode ?? 'basic'
-    this.#defaults = options.defaults ?? {}
-    this.#keepMeasured = options.keepMeasured ?? false
-    const elevate = options.elevateNodesOnSelect ?? true
-    this.#selectedNodeZ = elevate && !isManualZIndexMode(this.#zIndexMode) ? SELECTED_NODE_Z : 0
+    const {
+      nodeOrigin,
+      nodeExtent,
+      zIndexMode,
+      defaults,
+      keepMeasured,
+      elevateNodesOnSelect: elevate,
+    } = options
+    this.#nodeOrigin = nodeOrigin ?? [0, 0]
+    this.#nodeExtent = nodeExtent ?? infiniteExtent
+    this.#zIndexMode = zIndexMode ?? 'basic'
+    this.#defaults = defaults ?? {}
+    this.#keepMeasured = keepMeasured ?? false
+    this.#selectedNodeZ = selectedZ(elevate ?? true, this.#zIndexMode)
   }
 
   /** True when there are nodes, and each visible node has a measured width and height. */
@@ -181,8 +192,7 @@ export class NodeStore<NodeType extends NodeBase = NodeBase> {
       const node = this.nodeLookup.get(id)
       if (!node) continue
       if (node.hidden) {
-        if (node.internals.handleBounds)
-          this.#put({ ...node, internals: { ...node.internals, handleBounds: undefined } }, updated)
+        this.#dropHandles(node, updated)
         continue
       }
       const dimensions = getDimensions(element)
@@ -197,6 +207,12 @@ export class NodeStore<NodeType extends NodeBase = NodeBase> {
     // A new size moves a child with an origin or a parent extent, and the children of a parent.
     this.#placeAll(resized, updated)
     return { changes, updated }
+  }
+
+  /** A hidden node has no element to measure, so it loses its handle bounds. */
+  #dropHandles(node: InternalNodeBase<NodeType>, updated: Set<string>): void {
+    if (node.internals.handleBounds)
+      this.#put({ ...node, internals: { ...node.internals, handleBounds: undefined } }, updated)
   }
 
   /** A node with the size and the handle bounds of its element. */

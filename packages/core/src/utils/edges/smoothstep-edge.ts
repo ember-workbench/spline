@@ -188,6 +188,16 @@ function getCornerRoute(ends: EdgeEnds, isSamePosition: boolean, offset: number)
   return { points: [corner], center, sourceGapped, targetGapped }
 }
 
+type GetPointsParams = {
+  source: XYPosition
+  sourcePosition: Position
+  target: XYPosition
+  targetPosition: Position
+  center: Partial<XYPosition>
+  offset: number
+  stepPosition: number
+}
+
 /*
  * With this function we try to mimic an orthogonal edge routing behaviour
  * It's not as good as a real orthogonal edge routing, but it's faster and good enough as a default for step and smooth step edges
@@ -200,31 +210,23 @@ function getPoints({
   center,
   offset,
   stepPosition,
-}: {
-  source: XYPosition
-  sourcePosition: Position
-  target: XYPosition
-  targetPosition: Position
-  center: Partial<XYPosition>
-  offset: number
-  stepPosition: number
-}): [XYPosition[], number, number, number, number] {
+}: GetPointsParams): [XYPosition[], number, number, number, number] {
   const sourceDir = handleDirections[sourcePosition]
   const targetDir = handleDirections[targetPosition]
   const sourceGapped = add(source, { x: sourceDir.x * offset, y: sourceDir.y * offset })
   const targetGapped = add(target, { x: targetDir.x * offset, y: targetDir.y * offset })
   const dir = getDirection({ source: sourceGapped, sourcePosition, target: targetGapped })
   const axis = dir.x !== 0 ? 'x' : 'y'
-  const ends: EdgeEnds = {
+  const gapped = { sourceGapped, targetGapped }
+  const ends = {
     source,
     target,
     sourceDir,
     targetDir,
-    sourceGapped,
-    targetGapped,
+    ...gapped,
     axis,
     currDir: dir[axis],
-  }
+  } as const
 
   const route =
     sourceDir[axis] * targetDir[axis] === -1
@@ -272,16 +274,16 @@ function getBend(a: XYPosition, b: XYPosition, c: XYPosition, size: number): str
     return `L${x} ${y}`
   }
 
+  const isRight = a.x < c.x
+  const isDown = a.y < c.y
   // first segment is horizontal
   if (a.y === y) {
-    const xDir = a.x < c.x ? -1 : 1
-    const yDir = a.y < c.y ? 1 : -1
-    return `L ${x + bendSize * xDir},${y}Q ${x},${y} ${x},${y + bendSize * yDir}`
+    const startX = x + bendSize * (isRight ? -1 : 1)
+    return `L ${startX},${y}Q ${x},${y} ${x},${y + bendSize * (isDown ? 1 : -1)}`
   }
 
-  const xDir = a.x < c.x ? 1 : -1
-  const yDir = a.y < c.y ? -1 : 1
-  return `L ${x},${y + bendSize * yDir}Q ${x},${y} ${x + bendSize * xDir},${y}`
+  const startY = y + bendSize * (isDown ? -1 : 1)
+  return `L ${x},${startY}Q ${x},${y} ${x + bendSize * (isRight ? 1 : -1)},${y}`
 }
 
 /**

@@ -193,6 +193,21 @@ function toInternalNode<NodeType extends NodeBase>(
 const isMeasured = ({ measured }: InternalNodeBase) =>
   measured !== undefined && measured.width !== undefined && measured.height !== undefined
 
+const hasParentIds = <NodeType extends NodeBase>(
+  nodes: NodeType[],
+  { defaults }: UpdateNodesOptions<NodeType>,
+) => !!defaults?.parentId || nodes.some(node => !!node.parentId)
+
+/** An unchanged parent can lose its last child without receiving a new user node. */
+function resetChildlessParent<NodeType extends NodeBase>(
+  node: InternalNodeBase<NodeType>,
+  { parentLookup, updateNode }: SubflowContext<NodeType>,
+) {
+  if (node.internals.isParent && !parentLookup.has(node.id)) {
+    updateNode({ ...node, internals: { ...node.internals, isParent: false } })
+  }
+}
+
 /** Any deferred child node which has not been processed yet is missing a parent node */
 function warnMissingParents(deferredChildNodes: ReadonlyMap<string, InternalNodeBase[]>) {
   for (const childNodes of deferredChildNodes.values()) {
@@ -213,7 +228,7 @@ export function adoptUserNodes<NodeType extends NodeBase>(
   const _options = mergeObjects(adoptUserNodesDefaultOptions, options)
   const rootParentIndex = { i: 0 }
   const tmpLookup = new Map(nodeLookup)
-  const hasSubflows = !!options.defaults?.parentId || nodes.some(node => !!node.parentId)
+  const hasSubflows = hasParentIds(nodes, options)
   const selectedNodeZ = getSelectedNodeZ(_options)
   // We track the nodes that already have been processed (relevant for subflows)
   const processedNodes = new Set<string>()
@@ -248,12 +263,16 @@ export function adoptUserNodes<NodeType extends NodeBase>(
   }
 
   for (const userNode of nodes) {
-    let internalNode = tmpLookup.get(userNode.id)
+    const previous = tmpLookup.get(userNode.id)
+    const isUnchanged = _options.checkEquality && userNode === previous?.internals.userNode
+    const internalNode =
+      previous && isUnchanged
+        ? previous
+        : toInternalNode(userNode, previous, _options, selectedNodeZ)
 
-    if (_options.checkEquality && userNode === internalNode?.internals.userNode) {
+    if (isUnchanged) {
       nodeLookup.set(userNode.id, internalNode)
     } else {
-      internalNode = toInternalNode(userNode, internalNode, _options, selectedNodeZ)
       updateNode(internalNode)
     }
 
@@ -276,9 +295,8 @@ export function adoptUserNodes<NodeType extends NodeBase>(
     const node = nodeLookup.get(id)
     if (!node) {
       updatedNodes.add(id)
-    } else if (node.internals.isParent && !parentLookup.has(id)) {
-      // An unchanged parent can lose its last child without receiving a new user node.
-      updateNode({ ...node, internals: { ...node.internals, isParent: false } })
+    } else {
+      resetChildlessParent(node, subflowContext)
     }
   }
 
@@ -583,36 +601,37 @@ function getExpansion(parent: InternalNodeBase, expandedRect: Rect, origin: Node
 
   const isLarger = dimensions.width < expandedRect.width || dimensions.height < expandedRect.height
 
+  const position = {
+    x: parent.position.x - xChange + widthChange,
+    y: parent.position.y - yChange + heightChange,
+  }
+  const newDimensions = {
+    width: width + (xChange ? origin[0] * xChange - widthChange : 0),
+    height: height + (yChange ? origin[1] * yChange - heightChange : 0),
+  }
+
   return {
     xChange,
     yChange,
-    position:
-      isMoved || widthChange || heightChange
-        ? {
-            x: parent.position.x - xChange + widthChange,
-            y: parent.position.y - yChange + heightChange,
-          }
-        : null,
-    dimensions:
-      isMoved || isLarger
-        ? {
-            width: width + (xChange ? origin[0] * xChange - widthChange : 0),
-            height: height + (yChange ? origin[1] * yChange - heightChange : 0),
-          }
-        : null,
+    position: isMoved || widthChange || heightChange ? position : null,
+    dimensions: isMoved || isLarger ? newDimensions : null,
   }
 }
 
 const hasSameSize = (a: InternalNodeBase, b: InternalNodeBase) =>
   a.measured.width === b.measured.width && a.measured.height === b.measured.height
 
-/** The node with the size and the handles of its element, or null when nothing changed. */
+/** The node with the size and the handles of its element, or null when nothing changed. A hidden node loses its handles. */
 function measureNode<NodeType extends InternalNodeBase>(
   node: NodeType,
   update: InternalNodeUpdate,
   zoom: number,
   { nodeOrigin, nodeExtent }: { nodeOrigin?: NodeOrigin; nodeExtent?: CoordinateExtent },
 ): NodeType | null {
+  if (node.hidden) {
+    return { ...node, internals: { ...node.internals, handleBounds: undefined } }
+  }
+
   const { nodeElement } = update
   const measuredNode = { ...node, measured: getDimensions(nodeElement) }
   const { width, height } = measuredNode.measured
@@ -688,9 +707,7 @@ export function updateNodeInternals<NodeType extends InternalNodeBase>(
       continue
     }
 
-    const measured = node.hidden
-      ? { ...node, internals: { ...node.internals, handleBounds: undefined } }
-      : measureNode(node, update, zoom, { nodeOrigin, nodeExtent })
+    const measured = measureNode(node, update, zoom, { nodeOrigin, nodeExtent })
     if (!measured) {
       continue
     }
@@ -717,13 +734,12 @@ export function updateNodeInternals<NodeType extends InternalNodeBase>(
     updateAllChildNodes(context)
   }
 
-  const parentExpandChildren: ParentExpandChild[] = expandParentIds.map(id => {
-    const node = nodeLookup.get(id)!
-    return { id, parentId: node.parentId!, rect: nodeToRect(node, nodeOrigin) }
-  })
-
-  if (parentExpandChildren.length > 0) {
-    changes.push(...handleExpandParent(parentExpandChildren, nodeLookup, parentLookup, nodeOrigin))
+  if (expandParentIds.length > 0) {
+    const children: ParentExpandChild[] = expandParentIds.map(id => {
+      const node = nodeLookup.get(id)!
+      return { id, parentId: node.parentId!, rect: nodeToRect(node, nodeOrigin) }
+    })
+    changes.push(...handleExpandParent(children, nodeLookup, parentLookup, nodeOrigin))
   }
 
   return { changes, updatedInternals, updatedNodes }
