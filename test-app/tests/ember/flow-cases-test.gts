@@ -209,6 +209,25 @@ module('Ember | Flow cases', function (hooks) {
     await watch(ember(), () => unused).value.should.deep.equal(['ArrowRight'])
   })
 
+  test('a type with the name of a property of each object uses the default component', async function () {
+    const app = new App(
+      [box('a', 0, 0, { type: 'constructor' }), box('b', 0, 200, { type: 'toString' })],
+      [{ id: 'a-b', source: 'a', target: 'b', type: 'valueOf' }],
+    )
+    const none = {}
+    await render(
+      <template>
+        <div style="width: 800px; height: 400px">
+          <Flow @nodes={{app.nodes}} @edges={{app.edges}} @nodeTypes={{none}} @edgeTypes={{none}} />
+        </div>
+      </template>,
+    )
+    const flow = new FlowHarness(ember())
+    await flow.state.should.equal('ready')
+    await flow.nodeTexts.should.deep.equal(['a', 'b'])
+    await flow.edgeEnds('a-b').should.deep.equal({ source: 'a:source', target: 'b:target' })
+  })
+
   test('a drop on a handle of another flow does not connect', async function () {
     const first = new App([box('a', 0, 0), box('b', 0, 300)])
     const second = new App([box('a', 0, 0), box('b', 0, 100)])

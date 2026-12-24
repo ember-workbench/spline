@@ -1,5 +1,6 @@
 import { htmlSafe, type SafeString } from '@ember/template'
 import type { NodeBase, Position } from '@spline-ts/core'
+import { componentOf } from './component-of.ts'
 import DefaultNode from './nodes/default-node.gts'
 import InputNode from './nodes/input-node.gts'
 import OutputNode from './nodes/output-node.gts'
@@ -119,7 +120,7 @@ export function nodeView<NodeType extends NodeBase>(
         px('width', live?.size?.width ?? node.width ?? node.initialWidth) +
         px('height', live?.size?.height ?? node.height ?? node.initialHeight),
     ),
-    Component: nodeTypes?.[type] ?? BUILT_IN_NODES[type] ?? DefaultNode,
+    Component: componentOf(nodeTypes, type) ?? componentOf(BUILT_IN_NODES, type) ?? DefaultNode,
     sourcePosition: node.sourcePosition,
     targetPosition: node.targetPosition,
     size: new NodeSize(flow, id),

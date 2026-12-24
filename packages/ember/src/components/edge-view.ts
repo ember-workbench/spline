@@ -5,6 +5,7 @@ import {
   type EdgePosition,
   type NodeBase,
 } from '@spline-ts/core'
+import { componentOf } from './component-of.ts'
 import BezierEdge from './edges/bezier-edge.gts'
 import SmoothStepEdge from './edges/smooth-step-edge.gts'
 import StepEdge from './edges/step-edge.gts'
@@ -69,6 +70,6 @@ export function edgeView<NodeType extends NodeBase, EdgeType extends EdgeBase>(
       (selected ? ' selected' : '') +
       (animated ? ' animated' : '') +
       custom,
-    Component: edgeTypes?.[type] ?? BUILT_IN_EDGES[type] ?? BezierEdge,
+    Component: componentOf(edgeTypes, type) ?? componentOf(BUILT_IN_EDGES, type) ?? BezierEdge,
   }
 }
