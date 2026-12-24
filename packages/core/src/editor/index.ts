@@ -236,10 +236,9 @@ export function pasteElements<NodeType extends NodeBase, EdgeType extends EdgeBa
     delete copy.measured
     return copy
   })
-  const edgeIds = new Set<string>()
   const edges = data.edges.map(edge => ({
     ...edge,
-    id: uniqueId(edge.id, edgeIds),
+    id: uniqueId(edge.id, used),
     source: ids.get(edge.source)!,
     target: ids.get(edge.target)!,
     selected: false,
