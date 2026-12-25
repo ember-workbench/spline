@@ -111,7 +111,8 @@ describe('exportSvg', () => {
   })
 
   it('refuses an animation of a link from nodeSvg', () => {
-    for (const name of ['href', 'xlink:href', ' HREF ', 'hr&#101;f', '&#x68;ref', '&#104ref'])
+    const names = ['href', 'xlink:href', ' HREF ', 'hr&#101;f', '&#x68;ref', '&#104ref']
+    for (const name of [...names, 'é:href', 'xlink&colon;href'])
       for (const tag of ['animate', 'set'])
         expect(() =>
           exportSvg(nodes, [], {

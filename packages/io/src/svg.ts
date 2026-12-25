@@ -87,7 +87,7 @@ const UNSAFE_SVG = [
 ]
 
 /** An animation of a link: it can give the link any URL. */
-const ANIMATED_LINK = /\battributeName\s*=\s*["']?\s*(?:[\w.-]+:)?href\b/i
+const ANIMATED_LINK = /\battributeName\s*=\s*["']?\s*[^\s"'>]*href\b/i
 
 /** The text with its numeric character references (`&#104;`, `&#x68;`) as characters. */
 function decodeReferences(text: string): string {
