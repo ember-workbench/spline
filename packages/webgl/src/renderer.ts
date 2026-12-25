@@ -1,8 +1,9 @@
 import {
   countOf,
+  defaultColors,
   resolveColors,
+  resolveLines,
   resolveSizes,
-  tessellateCurves,
   type ColorInput,
   type ResolvedColors,
   type ResolvedSizes,
@@ -97,8 +98,6 @@ export interface Renderer {
   /** Frees the GPU buffers and the programs. The renderer draws nothing after it. */
   destroy(): void
 }
-
-const GREY: RGBA = [0.55, 0.55, 0.55, 1]
 
 let supported: boolean | null = null
 
@@ -237,6 +236,124 @@ interface Layer {
   count: number
 }
 
+function createBuffer(gl: WebGL2RenderingContext): WebGLBuffer {
+  const b = gl.createBuffer()
+  if (!b) throw new Error('@spline-ts/webgl: no buffer')
+  return b
+}
+
+/** A buffer with the corners of two triangles. */
+function createQuad(gl: WebGL2RenderingContext, corners: number[]): WebGLBuffer {
+  const b = createBuffer(gl)
+  gl.bindBuffer(gl.ARRAY_BUFFER, b)
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(corners), gl.STATIC_DRAW)
+  return b
+}
+
+function createLayer(
+  gl: WebGL2RenderingContext,
+  program: Program,
+  corners: WebGLBuffer,
+  { name, size, withSizes }: { name: string; size: number; withSizes: boolean },
+): Layer {
+  const vao = gl.createVertexArray()
+  if (!vao) throw new Error('@spline-ts/webgl: no vertex array')
+  gl.bindVertexArray(vao)
+  const corner = program.attribute('a_corner')
+  gl.bindBuffer(gl.ARRAY_BUFFER, corners)
+  gl.enableVertexAttribArray(corner)
+  gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0)
+  const geometry = createBuffer(gl)
+  const location = program.attribute(name)
+  gl.bindBuffer(gl.ARRAY_BUFFER, geometry)
+  gl.enableVertexAttribArray(location)
+  gl.vertexAttribPointer(location, size, gl.FLOAT, false, 0, 0)
+  gl.vertexAttribDivisor(location, 1)
+  const colors = createBuffer(gl)
+  const color = program.attribute('a_color')
+  gl.bindBuffer(gl.ARRAY_BUFFER, colors)
+  gl.vertexAttribPointer(color, 4, gl.FLOAT, false, 0, 0)
+  gl.vertexAttribDivisor(color, 1)
+  let sizes: WebGLBuffer | null = null
+  if (withSizes) {
+    sizes = createBuffer(gl)
+    const diameter = program.attribute('a_diameter')
+    gl.bindBuffer(gl.ARRAY_BUFFER, sizes)
+    gl.vertexAttribPointer(diameter, 1, gl.FLOAT, false, 0, 0)
+    gl.vertexAttribDivisor(diameter, 1)
+  }
+  gl.bindVertexArray(null)
+  return { vao, geometry, colors, sizes, count: 0 }
+}
+
+/** One kind of item: its program, the corners of its quad and its layer. */
+interface Part {
+  program: Program
+  corners: WebGLBuffer
+  layer: Layer
+}
+
+/** The three kinds of items of a renderer. */
+function createParts(gl: WebGL2RenderingContext): { box: Part; line: Part; point: Part } {
+  const boxProgram = compile(gl, BOX_VERTEX, FLAT_FRAGMENT)
+  const lineProgram = compile(gl, LINE_VERTEX, FLAT_FRAGMENT)
+  const pointProgram = compile(gl, POINT_VERTEX, POINT_FRAGMENT)
+
+  // The corners of the quads: a unit square for a box, a strip from (0, -1) to (1, 1) for a
+  // line, and a square from (-1, -1) to (1, 1) for a point. Two triangles each.
+  const boxCorners = createQuad(gl, [0, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 1])
+  const lineCorners = createQuad(gl, [0, -1, 1, -1, 0, 1, 0, 1, 1, -1, 1, 1])
+  const pointCorners = createQuad(gl, [-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1])
+
+  const boxes = createLayer(gl, boxProgram, boxCorners, {
+    name: 'a_rect',
+    size: 4,
+    withSizes: false,
+  })
+  const lines = createLayer(gl, lineProgram, lineCorners, {
+    name: 'a_segment',
+    size: 4,
+    withSizes: false,
+  })
+  const points = createLayer(gl, pointProgram, pointCorners, {
+    name: 'a_point',
+    size: 2,
+    withSizes: true,
+  })
+  return {
+    box: { program: boxProgram, corners: boxCorners, layer: boxes },
+    line: { program: lineProgram, corners: lineCorners, layer: lines },
+    point: { program: pointProgram, corners: pointCorners, layer: points },
+  }
+}
+
+function upload(gl: WebGL2RenderingContext, target: WebGLBuffer, data: Float32Array): void {
+  gl.bindBuffer(gl.ARRAY_BUFFER, target)
+  gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW)
+}
+
+function uploadColors(gl: WebGL2RenderingContext, part: Part, colors: ResolvedColors): void {
+  gl.bindVertexArray(part.layer.vao)
+  const location = part.program.attribute('a_color')
+  if ('perItem' in colors) {
+    upload(gl, part.layer.colors, colors.perItem)
+    gl.enableVertexAttribArray(location)
+  } else {
+    gl.disableVertexAttribArray(location)
+  }
+  gl.bindVertexArray(null)
+}
+
+/** A constant color goes in the generic value of the attribute, at each draw. */
+function constantColor(gl: WebGL2RenderingContext, program: Program, colors: ResolvedColors): void {
+  if ('constant' in colors) gl.vertexAttrib4f(program.attribute('a_color'), ...colors.constant)
+}
+
+function useProgram(gl: WebGL2RenderingContext, program: Program, matrix: Float32Array): void {
+  gl.useProgram(program.program)
+  gl.uniformMatrix3fv(program.uniform('u_matrix'), false, matrix)
+}
+
 /**
  * A WebGL2 renderer on `canvas`, or null when the browser has no WebGL2 (then use the DOM
  * layer, or `createCanvas2DRenderer`). It draws instanced quads: one draw call for all the
@@ -251,72 +368,14 @@ export function createRenderer(canvas: CanvasLike, options: RendererOptions = {}
   })
   if (!gl) return null
 
-  const boxProgram = compile(gl, BOX_VERTEX, FLAT_FRAGMENT)
-  const lineProgram = compile(gl, LINE_VERTEX, FLAT_FRAGMENT)
-  const pointProgram = compile(gl, POINT_VERTEX, POINT_FRAGMENT)
+  const { box, line, point } = createParts(gl)
+  const boxes = box.layer
+  const lines = line.layer
+  const points = point.layer
 
-  const buffer = () => {
-    const b = gl.createBuffer()
-    if (!b) throw new Error('@spline-ts/webgl: no buffer')
-    return b
-  }
-
-  // The corners of the quads: a unit square for a box, a strip from (0, -1) to (1, 1) for a
-  // line, and a square from (-1, -1) to (1, 1) for a point. Two triangles each.
-  const quad = (corners: number[]) => {
-    const b = buffer()
-    gl.bindBuffer(gl.ARRAY_BUFFER, b)
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(corners), gl.STATIC_DRAW)
-    return b
-  }
-  const boxCorners = quad([0, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1, 1])
-  const lineCorners = quad([0, -1, 1, -1, 0, 1, 0, 1, 1, -1, 1, 1])
-  const pointCorners = quad([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1])
-
-  const layer = (
-    program: Program,
-    corners: WebGLBuffer,
-    geometryName: string,
-    geometrySize: number,
-    withSizes: boolean,
-  ): Layer => {
-    const vao = gl.createVertexArray()
-    if (!vao) throw new Error('@spline-ts/webgl: no vertex array')
-    gl.bindVertexArray(vao)
-    const corner = program.attribute('a_corner')
-    gl.bindBuffer(gl.ARRAY_BUFFER, corners)
-    gl.enableVertexAttribArray(corner)
-    gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0)
-    const geometry = buffer()
-    const location = program.attribute(geometryName)
-    gl.bindBuffer(gl.ARRAY_BUFFER, geometry)
-    gl.enableVertexAttribArray(location)
-    gl.vertexAttribPointer(location, geometrySize, gl.FLOAT, false, 0, 0)
-    gl.vertexAttribDivisor(location, 1)
-    const colors = buffer()
-    const color = program.attribute('a_color')
-    gl.bindBuffer(gl.ARRAY_BUFFER, colors)
-    gl.vertexAttribPointer(color, 4, gl.FLOAT, false, 0, 0)
-    gl.vertexAttribDivisor(color, 1)
-    let sizes: WebGLBuffer | null = null
-    if (withSizes) {
-      sizes = buffer()
-      const diameter = program.attribute('a_diameter')
-      gl.bindBuffer(gl.ARRAY_BUFFER, sizes)
-      gl.vertexAttribPointer(diameter, 1, gl.FLOAT, false, 0, 0)
-      gl.vertexAttribDivisor(diameter, 1)
-    }
-    gl.bindVertexArray(null)
-    return { vao, geometry, colors, sizes, count: 0 }
-  }
-
-  const boxes = layer(boxProgram, boxCorners, 'a_rect', 4, false)
-  const lines = layer(lineProgram, lineCorners, 'a_segment', 4, false)
-  const points = layer(pointProgram, pointCorners, 'a_point', 2, true)
-
-  let boxColors: ResolvedColors = { constant: options.boxColor ?? GREY }
-  let lineColors: ResolvedColors = { constant: options.lineColor ?? GREY }
-  let pointColors: ResolvedColors = { constant: options.pointColor ?? GREY }
+  let boxColors: ResolvedColors = { constant: defaultColors(options).box }
+  let lineColors: ResolvedColors = { constant: defaultColors(options).line }
+  let pointColors: ResolvedColors = { constant: defaultColors(options).point }
   let pointSizes: ResolvedSizes = { constant: 4 }
   let lineWidth = 1
   let viewport: Viewport = { x: 0, y: 0, zoom: 1 }
@@ -324,26 +383,32 @@ export function createRenderer(canvas: CanvasLike, options: RendererOptions = {}
   let cssHeight = canvas.height || 1
   let destroyed = false
 
-  const upload = (target: WebGLBuffer, data: Float32Array) => {
-    gl.bindBuffer(gl.ARRAY_BUFFER, target)
-    gl.bufferData(gl.ARRAY_BUFFER, data, gl.DYNAMIC_DRAW)
+  const drawLines = (matrix: Float32Array, ratio: number) => {
+    useProgram(gl, line.program, matrix)
+    gl.uniform2f(line.program.uniform('u_size'), canvas.width, canvas.height)
+    gl.uniform1f(line.program.uniform('u_width'), lineWidth * ratio)
+    gl.bindVertexArray(lines.vao)
+    constantColor(gl, line.program, lineColors)
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, lines.count)
   }
 
-  const uploadColors = (target: Layer, program: Program, colors: ResolvedColors) => {
-    gl.bindVertexArray(target.vao)
-    const location = program.attribute('a_color')
-    if ('perItem' in colors) {
-      upload(target.colors, colors.perItem)
-      gl.enableVertexAttribArray(location)
-    } else {
-      gl.disableVertexAttribArray(location)
+  const drawBoxes = (matrix: Float32Array) => {
+    useProgram(gl, box.program, matrix)
+    gl.bindVertexArray(boxes.vao)
+    constantColor(gl, box.program, boxColors)
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, boxes.count)
+  }
+
+  const drawPoints = (matrix: Float32Array, ratio: number) => {
+    useProgram(gl, point.program, matrix)
+    gl.uniform2f(point.program.uniform('u_size'), canvas.width, canvas.height)
+    gl.uniform1f(point.program.uniform('u_ratio'), ratio)
+    gl.bindVertexArray(points.vao)
+    constantColor(gl, point.program, pointColors)
+    if ('constant' in pointSizes) {
+      gl.vertexAttrib1f(point.program.attribute('a_diameter'), pointSizes.constant)
     }
-    gl.bindVertexArray(null)
-  }
-
-  /** A constant color goes in the generic value of the attribute, at each draw. */
-  const constantColor = (program: Program, colors: ResolvedColors) => {
-    if ('constant' in colors) gl.vertexAttrib4f(program.attribute('a_color'), ...colors.constant)
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, points.count)
   }
 
   const renderer: Renderer = {
@@ -354,41 +419,30 @@ export function createRenderer(canvas: CanvasLike, options: RendererOptions = {}
 
     setBoxes(data, boxOptions = {}) {
       boxes.count = countOf(data, 4, 'boxes')
-      upload(boxes.geometry, data)
-      boxColors = resolveColors(boxOptions.colors, boxes.count, options.boxColor ?? GREY)
-      uploadColors(boxes, boxProgram, boxColors)
+      upload(gl, boxes.geometry, data)
+      boxColors = resolveColors(boxOptions.colors, boxes.count, defaultColors(options).box)
+      uploadColors(gl, box, boxColors)
     },
 
     setLines(data, lineOptions = {}) {
-      const count = countOf(data, 4, 'lines')
-      let segments = data
-      let colors = resolveColors(lineOptions.colors, count, options.lineColor ?? GREY)
-      if (lineOptions.curve) {
-        const curved = tessellateCurves(
-          data,
-          lineOptions.segments ?? 16,
-          'perItem' in colors ? colors.perItem : undefined,
-        )
-        segments = curved.segments
-        if (curved.colors) colors = { perItem: curved.colors }
-      }
-      lines.count = segments.length / 4
-      lineWidth = lineOptions.width ?? 1
-      upload(lines.geometry, segments)
-      lineColors = colors
-      uploadColors(lines, lineProgram, lineColors)
+      const resolved = resolveLines(data, lineOptions, defaultColors(options).line)
+      lines.count = resolved.segments.length / 4
+      lineWidth = resolved.width
+      upload(gl, lines.geometry, resolved.segments)
+      lineColors = resolved.colors
+      uploadColors(gl, line, lineColors)
     },
 
     setPoints(data, pointOptions = {}) {
       points.count = countOf(data, 2, 'points')
-      upload(points.geometry, data)
-      pointColors = resolveColors(pointOptions.colors, points.count, options.pointColor ?? GREY)
-      uploadColors(points, pointProgram, pointColors)
+      upload(gl, points.geometry, data)
+      pointColors = resolveColors(pointOptions.colors, points.count, defaultColors(options).point)
+      uploadColors(gl, point, pointColors)
       pointSizes = resolveSizes(pointOptions.sizes, points.count, 4)
       gl.bindVertexArray(points.vao)
-      const diameter = pointProgram.attribute('a_diameter')
+      const diameter = point.program.attribute('a_diameter')
       if ('perItem' in pointSizes) {
-        upload(points.sizes!, pointSizes.perItem)
+        upload(gl, points.sizes!, pointSizes.perItem)
         gl.enableVertexAttribArray(diameter)
       } else {
         gl.disableVertexAttribArray(diameter)
@@ -419,34 +473,9 @@ export function createRenderer(canvas: CanvasLike, options: RendererOptions = {}
       // The scale from CSS pixels to device pixels: the widths and the sizes are in CSS pixels.
       const ratio = canvas.width / cssWidth
 
-      if (lines.count > 0) {
-        gl.useProgram(lineProgram.program)
-        gl.uniformMatrix3fv(lineProgram.uniform('u_matrix'), false, matrix)
-        gl.uniform2f(lineProgram.uniform('u_size'), canvas.width, canvas.height)
-        gl.uniform1f(lineProgram.uniform('u_width'), lineWidth * ratio)
-        gl.bindVertexArray(lines.vao)
-        constantColor(lineProgram, lineColors)
-        gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, lines.count)
-      }
-      if (boxes.count > 0) {
-        gl.useProgram(boxProgram.program)
-        gl.uniformMatrix3fv(boxProgram.uniform('u_matrix'), false, matrix)
-        gl.bindVertexArray(boxes.vao)
-        constantColor(boxProgram, boxColors)
-        gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, boxes.count)
-      }
-      if (points.count > 0) {
-        gl.useProgram(pointProgram.program)
-        gl.uniformMatrix3fv(pointProgram.uniform('u_matrix'), false, matrix)
-        gl.uniform2f(pointProgram.uniform('u_size'), canvas.width, canvas.height)
-        gl.uniform1f(pointProgram.uniform('u_ratio'), ratio)
-        gl.bindVertexArray(points.vao)
-        constantColor(pointProgram, pointColors)
-        if ('constant' in pointSizes) {
-          gl.vertexAttrib1f(pointProgram.attribute('a_diameter'), pointSizes.constant)
-        }
-        gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, points.count)
-      }
+      if (lines.count > 0) drawLines(matrix, ratio)
+      if (boxes.count > 0) drawBoxes(matrix)
+      if (points.count > 0) drawPoints(matrix, ratio)
       gl.bindVertexArray(null)
     },
 
@@ -459,8 +488,8 @@ export function createRenderer(canvas: CanvasLike, options: RendererOptions = {}
         gl.deleteBuffer(l.colors)
         if (l.sizes) gl.deleteBuffer(l.sizes)
       }
-      for (const b of [boxCorners, lineCorners, pointCorners]) gl.deleteBuffer(b)
-      for (const p of [boxProgram, lineProgram, pointProgram]) gl.deleteProgram(p.program)
+      for (const part of [box, line, point]) gl.deleteBuffer(part.corners)
+      for (const part of [box, line, point]) gl.deleteProgram(part.program.program)
     },
   }
   return renderer
