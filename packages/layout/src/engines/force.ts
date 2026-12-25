@@ -36,6 +36,28 @@ function seeded(seed: number): () => number {
   }
 }
 
+/** True when the space between the centers of two bodies is less than their sizes and the gap. */
+function overlap(a: Body, b: Body, gap: number): boolean {
+  const across = (a.breadth + b.breadth) / 2 + gap
+  const along = (a.depth + b.depth) / 2 + gap
+  return Math.abs(a.x! - b.x!) < across && Math.abs(a.y! - b.y!) < along
+}
+
+/** Moves a body one time past each placed body that it overlaps. True when it moved. */
+function moveAway(body: Body, placed: readonly Body[], gap: number): boolean {
+  let moved = false
+  for (const other of placed) {
+    if (!overlap(body, other, gap)) continue
+    // The sum can round down. Then the two still seem to overlap after the move, and without
+    // this test the body moves to the same place for ever.
+    const x = other.x! + ((body.breadth + other.breadth) / 2 + gap)
+    if (x <= body.x!) continue
+    body.x = x
+    moved = true
+  }
+  return moved
+}
+
 /**
  * Moves the bodies across the layers until no two overlap. Each body in order of `x` goes to the
  * first free place at or after its position, so the result has no overlap.
@@ -43,19 +65,38 @@ function seeded(seed: number): () => number {
 function separate(bodies: Body[], gap: number): void {
   const placed: Body[] = []
   for (const body of [...bodies].sort((a, b) => a.x! - b.x! || a.y! - b.y!)) {
-    for (let moved = true; moved;) {
-      moved = false
-      for (const other of placed) {
-        const across = (body.breadth + other.breadth) / 2 + gap
-        const along = (body.depth + other.depth) / 2 + gap
-        if (Math.abs(body.x! - other.x!) < across && Math.abs(body.y! - other.y!) < along) {
-          body.x = other.x! + across
-          moved = true
-        }
-      }
-    }
+    while (moveAway(body, placed, gap));
     placed.push(body)
   }
+}
+
+/** Runs the simulation: it moves the bodies. A force pulls each body to its layer. */
+function simulate(
+  bodies: Body[],
+  edges: readonly LayoutEdge[],
+  { node, layer }: { node: number; layer: number },
+): void {
+  const depth = Math.max(...bodies.map(body => body.depth))
+  const radius = (body: Body) => Math.hypot(body.breadth, body.depth) / 2 + node / 2
+  const links: SimulationLinkDatum<Body>[] = edges.map(edge => ({
+    source: edge.source,
+    target: edge.target,
+  }))
+  d3.forceSimulation(bodies)
+    .randomSource(seeded(42))
+    .force(
+      'link',
+      d3
+        .forceLink<Body, SimulationLinkDatum<Body>>(links)
+        .id(body => body.id)
+        .distance(depth + layer),
+    )
+    .force('charge', d3.forceManyBody<Body>().strength(-200))
+    .force('collide', d3.forceCollide<Body>(radius).iterations(2))
+    .force('layer', d3.forceY<Body>(body => body.layer * (depth + layer)).strength(0.5))
+    .force('center', d3.forceX<Body>(0).strength(0.02))
+    .stop()
+    .tick(FORCE_TICKS)
 }
 
 /** Lays out the top nodes with d3-force. A force pulls each node to its layer. */
@@ -75,29 +116,7 @@ export function layoutForce(
     ...frameSize(each, direction),
     layer: layerOf.get(each.id) ?? 0,
   }))
-  const depth = Math.max(...bodies.map(body => body.depth))
-  const radius = (body: Body) => Math.hypot(body.breadth, body.depth) / 2 + node / 2
-  const links: SimulationLinkDatum<Body>[] = flat.edges.map(edge => ({
-    source: edge.source,
-    target: edge.target,
-  }))
-
-  const simulation = d3
-    .forceSimulation(bodies)
-    .randomSource(seeded(42))
-    .force(
-      'link',
-      d3
-        .forceLink<Body, SimulationLinkDatum<Body>>(links)
-        .id(body => body.id)
-        .distance(depth + layer),
-    )
-    .force('charge', d3.forceManyBody<Body>().strength(-200))
-    .force('collide', d3.forceCollide<Body>(radius).iterations(2))
-    .force('layer', d3.forceY<Body>(body => body.layer * (depth + layer)).strength(0.5))
-    .force('center', d3.forceX<Body>(0).strength(0.02))
-    .stop()
-  simulation.tick(FORCE_TICKS)
+  simulate(bodies, flat.edges, { node, layer })
 
   separate(bodies, node / 2)
   const centers = new Map<string, XYPosition>()

@@ -59,34 +59,60 @@ export function topLevel(
   return { nodes: tops, edges: flat }
 }
 
-/** The edges without the back edges of a depth-first search in node order, so no cycle stays. */
-export function acyclic(nodes: readonly LayoutNode[], edges: readonly LayoutEdge[]): LayoutEdge[] {
+/** The edges that leave each node, in order. */
+function outgoing(
+  nodes: readonly LayoutNode[],
+  edges: readonly LayoutEdge[],
+): Map<string, LayoutEdge[]> {
   const out = new Map<string, LayoutEdge[]>(nodes.map(node => [node.id, []]))
   for (const edge of edges) out.get(edge.source)?.push(edge)
-  const state = new Map<string, 'open' | 'done'>()
-  const back = new Set<LayoutEdge>()
-  for (const start of nodes) {
-    if (state.has(start.id)) continue
-    const stack: { id: string; next: number }[] = [{ id: start.id, next: 0 }]
-    state.set(start.id, 'open')
-    while (stack.length > 0) {
-      const frame = stack[stack.length - 1]!
-      const list = out.get(frame.id) ?? []
-      if (frame.next >= list.length) {
-        state.set(frame.id, 'done')
-        stack.pop()
-        continue
-      }
-      const edge = list[frame.next++]!
-      const seen = state.get(edge.target)
-      if (seen === 'open') back.add(edge)
-      else if (seen === undefined) {
-        state.set(edge.target, 'open')
-        stack.push({ id: edge.target, next: 0 })
-      }
-    }
+  return out
+}
+
+/** The count of the edges that come to each node. */
+function incomingCounts(
+  nodes: readonly LayoutNode[],
+  edges: readonly LayoutEdge[],
+): Map<string, number> {
+  const incoming = new Map<string, number>(nodes.map(node => [node.id, 0]))
+  for (const { target } of edges) incoming.set(target, (incoming.get(target) ?? 0) + 1)
+  return incoming
+}
+
+/** The state of a depth-first search: a node is `open` while its search runs. */
+interface Search {
+  out: ReadonlyMap<string, readonly LayoutEdge[]>
+  state: Map<string, 'open' | 'done'>
+  /** The edges to an open node. */
+  back: Set<LayoutEdge>
+}
+
+function searchFrom(start: string, { out, state, back }: Search): void {
+  const stack: { id: string; next: number }[] = []
+  const open = (id: string) => {
+    state.set(id, 'open')
+    stack.push({ id, next: 0 })
   }
-  return edges.filter(edge => !back.has(edge))
+  open(start)
+  while (stack.length > 0) {
+    const frame = stack[stack.length - 1]!
+    const edge = out.get(frame.id)?.[frame.next++]
+    if (!edge) {
+      state.set(frame.id, 'done')
+      stack.pop()
+      continue
+    }
+    const seen = state.get(edge.target)
+    if (seen === 'open') back.add(edge)
+    else if (seen === undefined) open(edge.target)
+  }
+}
+
+/** The edges without the back edges of a depth-first search in node order, so no cycle stays. */
+export function acyclic(nodes: readonly LayoutNode[], edges: readonly LayoutEdge[]): LayoutEdge[] {
+  const search: Search = { out: outgoing(nodes, edges), state: new Map(), back: new Set() }
+  for (const start of nodes) if (!search.state.has(start.id)) searchFrom(start.id, search)
+  return edges.filter(edge => !search.back.has(edge))
 }
 
 /** The layer of each node: the length of the longest path to it. `edges` has no cycle. */
@@ -94,20 +120,16 @@ export function layers(
   nodes: readonly LayoutNode[],
   edges: readonly LayoutEdge[],
 ): Map<string, number> {
-  const incoming = new Map<string, number>(nodes.map(node => [node.id, 0]))
-  const out = new Map<string, string[]>(nodes.map(node => [node.id, []]))
-  for (const edge of edges) {
-    incoming.set(edge.target, (incoming.get(edge.target) ?? 0) + 1)
-    out.get(edge.source)?.push(edge.target)
-  }
-  const layer = new Map<string, number>()
+  const out = outgoing(nodes, edges)
+  const incoming = incomingCounts(nodes, edges)
   const queue = nodes.filter(node => incoming.get(node.id) === 0).map(node => node.id)
-  for (const id of queue) layer.set(id, 0)
-  for (let i = 0; i < queue.length; i++) {
-    const id = queue[i]!
-    for (const target of out.get(id) ?? []) {
-      layer.set(target, Math.max(layer.get(target) ?? 0, (layer.get(id) ?? 0) + 1))
-      const left = (incoming.get(target) ?? 0) - 1
+  const layer = new Map(queue.map(id => [id, 0]))
+  // The loop also goes to each id that it adds: a node comes after all its sources.
+  for (const id of queue) {
+    const next = layer.get(id)! + 1
+    for (const { target } of out.get(id) ?? []) {
+      layer.set(target, Math.max(layer.get(target) ?? 0, next))
+      const left = incoming.get(target)! - 1
       incoming.set(target, left)
       if (left === 0) queue.push(target)
     }
@@ -147,6 +169,14 @@ export function orient(u: number, v: number, direction: LayoutDirection): XYPosi
   }
 }
 
+/** Moves each point in place, so that `x`, `y` is at 0, 0. */
+function moveBy(points: Iterable<XYPosition>, x: number, y: number): void {
+  for (const point of points) {
+    point.x -= x
+    point.y -= y
+  }
+}
+
 /**
  * The top-left corners from the centers, moved so that the smallest x and y are 0. The edge
  * points move with them.
@@ -169,14 +199,7 @@ export function fromCenters(
     minY = Math.min(minY, position.y)
   }
   if (positions.size === 0) return { positions, edges, sizes: new Map() }
-  for (const position of positions.values()) {
-    position.x -= minX
-    position.y -= minY
-  }
-  for (const points of edges.values())
-    for (const point of points) {
-      point.x -= minX
-      point.y -= minY
-    }
+  moveBy(positions.values(), minX, minY)
+  for (const points of edges.values()) moveBy(points, minX, minY)
   return { positions, edges, sizes: new Map() }
 }

@@ -4,7 +4,7 @@ import { layout, type LayoutEngine } from '@spline-ts/layout'
 import { dag } from '@spline-ts/layout/dag'
 import { tree } from '@spline-ts/layout/tree'
 import { force } from '@spline-ts/layout/force'
-import { center, chain, diamond, overlaps } from './graphs'
+import { center, chain, diamond, overlaps, randomDag } from './graphs'
 
 describe('layout() with dag', () => {
   it('gives the points of each edge, from the source to the target', async () => {
@@ -56,6 +56,19 @@ describe('layout() with force', () => {
     const { nodes, edges } = diamond()
     const result = await layout(nodes, edges, { engine: force })
     expect(result.edges.size).toBe(0)
+  })
+
+  // Without the fix, this call never ends: the position of a node rounds down, so the node
+  // overlaps the same neighbour again after each move.
+  it('ends when a node touches its neighbour after the sum of the position rounds down', async () => {
+    const { nodes, edges } = randomDag(30, 71, 3)
+    const wide = nodes.map(node => ({
+      id: node.id,
+      width: node.measured!.width! * 4,
+      height: node.measured!.height!,
+    }))
+    const result = await layout(wide, edges, { engine: force, spacing: { node: 0 } })
+    expect(overlaps(wide, result)).toEqual([])
   })
 })
 
