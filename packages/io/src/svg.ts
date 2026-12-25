@@ -73,25 +73,28 @@ function num(value: number): string {
   return String(Math.round(value * 100) / 100)
 }
 
+// These expressions read a text of any length in linear time. The white space of XML and HTML is
+// `[ \t\n\f\r]`. A `\s` has more characters, and a name can have some of them.
 const UNSAFE_SVG = [
   // An element that runs code or embeds HTML, with or without a namespace prefix.
-  /<\s*\/?\s*(?:[\w.-]+:)?(?:script|foreignobject|iframe|embed|object|handler|listener)\b/i,
+  /<(?:[\s/]*|[ \t\n\f\r/]*[^ \t\n\f\r<>"'=/]+:)(?:script|foreignobject|iframe|embed|object|handler|listener)\b/i,
   // An event attribute (`onload`, `onclick`, …).
   /[\s"'/](?:[\w.-]+:)?on[a-z]+\s*=/i,
   // A script URL.
   /(?:javascript|vbscript)\s*:/i,
   // A link to another document. Only `href="#id"` is allowed.
-  /\bhref\s*=\s*(?!["']\s*#)/i,
+  /\bhref\s*=\s*(?!["'][ \t\n\f\r]*#)/i,
   // A doctype or an entity declaration.
   /<!(?!--)/,
 ]
 
 /** An animation of a link: it can give the link any URL. */
-const ANIMATED_LINK = /\battributeName\s*=\s*["']?\s*[^\s"'>]*href\b/i
+const ANIMATED_LINK = /\battributeName\s*=[ \t\n\f\r]*(?:"[^"]*|'[^']*|[^ \t\n\f\r"'=>]*)href\b/i
 
-/** The text with its numeric character references (`&#104;`, `&#x68;`) as characters. */
+/** The text with its references to white space and its numeric references as characters. */
 function decodeReferences(text: string): string {
-  return text.replace(/&#(?:x([\da-f]+)|(\d+));?/gi, (_, hex?: string, decimal?: string) => {
+  const spaces = text.replace(/&(?:Tab|NewLine);/g, ' ')
+  return spaces.replace(/&#(?:x([\da-f]+)|(\d+));?/gi, (_, hex?: string, decimal?: string) => {
     const code = hex === undefined ? Number(decimal) : parseInt(hex, 16)
     return code <= 0x10ffff ? String.fromCodePoint(code) : ''
   })

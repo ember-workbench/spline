@@ -125,6 +125,78 @@ describe('exportSvg', () => {
     expect(exportSvg(nodes, [], { nodeSvg: () => safe })).toContain(safe)
   })
 
+  /** Exports the first node with this SVG. */
+  const draw = (fragment: string) => exportSvg(nodes, [], { nodeSvg: () => fragment })
+
+  // XML permits each of these in a name.
+  const prefixes = ['a', 'a.b-c', 'é', 'aéb', '中', '\u{1F600}', 'a·b', 'a\u1680b', '\ufeffa']
+
+  it.each(prefixes)('refuses each unsafe element with the prefix %j', prefix => {
+    const names = ['script', 'foreignObject', 'iframe', 'embed', 'object', 'handler', 'listener']
+    for (const name of [...names, 'SCRIPT']) {
+      expect(() => draw(`<${prefix}:${name} xmlns:${prefix}="urn:x"/>`)).toThrow(/unsafe/)
+      expect(() => draw(`<g></${prefix}:${name}>`)).toThrow(/unsafe/)
+    }
+    const safe = `<${prefix}:rect/><g ${prefix}:object="1" script="2"/>`
+    expect(draw(safe)).toContain(safe)
+  })
+
+  it.each(prefixes)('refuses an animation of a link with the prefix %j', prefix => {
+    const references = [...prefix].map(char => `&#${char.codePointAt(0)};`).join('')
+    for (const name of [`${prefix}:href`, `${references}:href`, `${references}&#58;hr&#x65;f`])
+      for (const value of [`"${name}"`, `'${name}'`, `"\n${name} "`, name])
+        for (const equals of ['=', ' = ', '\n=\t'])
+          expect(() => draw(`<set attributeName${equals}${value} to="#a"/>`)).toThrow(/unsafe/)
+  })
+
+  it('refuses an animation of a link with white space before the name', () => {
+    const spaces = [' ', '\t\n', '&Tab;&#32;', '&NewLine; ', '&#9;&#x20;', '&#32;&Tab; &#10;']
+    for (const space of spaces)
+      for (const value of [`"${space}href"`, `'${space}xlink&colon;href'`, `${space}href`])
+        expect(() => draw(`<set attributeName=${value} to="#a"/>`)).toThrow(/unsafe/)
+    for (const name of ['x', 'transform', 'hrefs', '&#104;eight'])
+      expect(draw(`<set attributeName="${name}" to="1"/>`)).toContain(name)
+    // The name of a different attribute is not in the value.
+    expect(draw(`<g attributeName="x" data-a='href'/>`)).toContain('data-a')
+  })
+
+  it('permits only a link to a place in the document', () => {
+    for (const href of ['"#a"', "'#a'", '" #a"', "'\t#a'"])
+      expect(draw(`<use href=${href}/>`)).toContain(href)
+    for (const href of ['"a.svg#a"', '"\ufeff#a"', '"\u1680#a"', '"\u00a0#a"', '"&#35;a"', '#a'])
+      expect(() => draw(`<use href=${href}/>`)).toThrow(/unsafe/)
+  })
+
+  it('reads a long text from nodeSvg in a short time', () => {
+    const long = 40_000
+    const texts = [
+      `attributeName=${' '.repeat(long)}`,
+      `attributeName${' '.repeat(long)}`,
+      `attributeName="${' '.repeat(long)}`,
+      `attributeName=${'\u1680'.repeat(long)}`,
+      'attributeName='.repeat(long),
+      'attributeName="'.repeat(long),
+      `<${' '.repeat(long)}`,
+      `<${'\u1680'.repeat(long)}`,
+      `<${'/ '.repeat(long)}`,
+      `<${'a:'.repeat(long)}`,
+      `href${' '.repeat(long)}`,
+      `href="${' '.repeat(long)}#`,
+      `/on${'a'.repeat(long)}`,
+      `javascript${' '.repeat(long)}`,
+      '&#1'.repeat(long),
+    ]
+    for (const text of texts) {
+      const start = performance.now()
+      try {
+        draw(text)
+      } catch {
+        // Only the time counts here.
+      }
+      expect(performance.now() - start, text.slice(0, 20)).toBeLessThan(500)
+    }
+  }, 120_000)
+
   it('writes no script, no event attribute and no foreignObject for hostile labels', () => {
     const hostile = [
       '<script>alert(1)</script>',
