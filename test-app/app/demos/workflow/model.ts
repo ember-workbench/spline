@@ -105,7 +105,7 @@ export const PALETTE = Object.entries(KINDS).map(([kind, def]) => ({
   data: { kind, label: def.title, detail: def.trigger ? 'Starts the flow' : 'New step' },
 }))
 
-const step = (id: string, kind: string, x: number, y: number, detail: string): Step => ({
+const step = (id: string, kind: string, [x, y]: [number, number], detail: string): Step => ({
   id,
   type: 'step',
   position: { x, y },
@@ -135,13 +135,13 @@ export function initialSteps(narrow = false): Step[] {
 
 function wide(): Step[] {
   return [
-    step('hook', 'webhook', 0, 120, 'POST /orders'),
-    step('fetch', 'http', 260, 120, 'GET /customers/:id'),
-    step('big', 'filter', 520, 120, 'total > 500'),
-    step('sum', 'summarize', 780, 40, 'Write a short note'),
-    step('mail', 'email', 1040, 0, 'To: sales@'),
-    step('chat', 'slack', 1040, 110, '#orders'),
-    step('tag', 'transform', 780, 230, 'tag = "small"'),
+    step('hook', 'webhook', [0, 120], 'POST /orders'),
+    step('fetch', 'http', [260, 120], 'GET /customers/:id'),
+    step('big', 'filter', [520, 120], 'total > 500'),
+    step('sum', 'summarize', [780, 40], 'Write a short note'),
+    step('mail', 'email', [1040, 0], 'To: sales@'),
+    step('chat', 'slack', [1040, 110], '#orders'),
+    step('tag', 'transform', [780, 230], 'tag = "small"'),
   ]
 }
 

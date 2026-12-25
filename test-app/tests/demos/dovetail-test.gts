@@ -3,8 +3,9 @@ import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
 import { render } from '@ember/test-helpers'
 import { ember } from '@harnessed-ts/ember'
-import { DemoHarness } from '@spline-ts/test-support'
+import { DemoHarness, watch } from '@spline-ts/test-support'
 import DovetailDemo from 'test-app/demos/dovetail/demo'
+import { Multiplayer } from 'test-app/demos/dovetail/model'
 import DemoStage from 'test-app/stories/demos/stage'
 import { auditLightAndDark } from './audit.ts'
 
@@ -78,5 +79,30 @@ module('Demos | Dovetail multiplayer', function (hooks) {
     await demo.mode.should.equal('in-page')
     await (await demo.paneFlow('ben')).nodeCount.should.equal(5)
     await auditLightAndDark()
+  })
+
+  test('a demo that goes away while it connects stops its two clients', async function () {
+    const running = new Set<unknown>()
+    const { setInterval: start, clearInterval: stop } = window
+    window.setInterval = ((...args: Parameters<typeof start>) => {
+      const id = start(...args)
+      running.add(id)
+      return id
+    }) as typeof start
+    window.clearInterval = (id => {
+      running.delete(id)
+      stop(id)
+    }) as typeof stop
+    try {
+      const demo = new Multiplayer({ syncUrl: null })
+      void demo.start()
+      await new Promise(resolve => setTimeout(resolve))
+      await watch(ember(), () => running.size > 0).value.should.equal(true)
+      await demo.destroy()
+      await watch(ember(), () => running.size).value.should.equal(0)
+    } finally {
+      window.setInterval = start
+      window.clearInterval = stop
+    }
   })
 })

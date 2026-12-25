@@ -20,6 +20,7 @@ import {
   type EdgeChange,
   type NodeChange,
 } from '@spline-ts/core'
+import type { Spec } from '@ember-marquetry/core'
 import { MODEL_URL, SERVER_TIMEOUT } from '../backend.ts'
 import StepNode from './step-node.gts'
 import {
@@ -42,6 +43,41 @@ const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve))
 
 const reducedMotion = () =>
   typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+
+/** Takes the patches of one run, and shows the spec one time in each frame. */
+class SpecView {
+  readonly signal: AbortSignal
+  readonly #show: (spec: Spec) => void
+  #spec = emptyFlowSpec()
+  #frame: number | null = null
+  /** The lines that were not a patch of the flow. */
+  skipped = 0
+
+  constructor(signal: AbortSignal, show: (spec: Spec) => void) {
+    this.signal = signal
+    this.#show = show
+  }
+
+  take(item: SourceItem): void {
+    if (this.signal.aborted) return
+    if (item.type === 'skipped') {
+      this.skipped++
+      return
+    }
+    const result = applyFlowPatch(this.#spec, item.op)
+    if (!result.ok) this.skipped++
+    this.#spec = result.spec
+    // One render for each frame: the new nodes come before the measure of the frame.
+    this.#frame ??= requestAnimationFrame(() => {
+      this.#frame = null
+      if (!this.signal.aborted) this.#show(this.#spec)
+    })
+  }
+
+  stop(): void {
+    if (this.#frame !== null) cancelAnimationFrame(this.#frame)
+  }
+}
 
 export type ModelMode = 'live' | 'recorded'
 
@@ -126,75 +162,63 @@ export default class MarquetryDemo extends Component<MarquetryDemoSignature> {
     this.nodes = []
     this.edges = []
     flow.clearHistory()
-    let spec = emptyFlowSpec()
-    let skipped = 0
-    const take = (item: SourceItem) => {
-      if (abort.signal.aborted) return
-      if (item.type === 'skipped') {
-        skipped++
-        return
-      }
-      const result = applyFlowPatch(spec, item.op)
-      if (!result.ok) skipped++
-      spec = result.spec
-      // One render for each frame: the new nodes come before the measure of the frame.
-      if (frame === null) frame = requestAnimationFrame(show)
-    }
-    let frame: number | null = null
-    const show = () => {
-      frame = null
-      if (abort.signal.aborted) return
-      const next = toFlow(spec, this.nodes, this.edges)
-      this.nodes = next.nodes
-      this.edges = next.edges
-    }
+    const view = new SpecView(abort.signal, spec => this.#show(spec))
     const prompt = this.prompt.trim() || this.examples[0]!.recording.prompt
     let note = ''
     try {
       const url = this.modelUrl
-      let live = false
-      if (url) {
-        this.status = 'The model writes the flow…'
-        try {
-          for await (const item of livePatches(url, prompt, abort.signal, {
-            timeout: this.args.timeout ?? SERVER_TIMEOUT,
-          }))
-            take(item)
-          live = true
-        } catch {
-          // The page never shows a broken demo: with no flow from the model, a recording plays.
-          if (this.nodes.length === 0 && !abort.signal.aborted) {
-            note = 'The model did not answer, so a recorded stream plays. '
-          } else live = true
-        }
-      }
-      if (!live && !abort.signal.aborted) {
-        this.mode = 'recorded'
-        const example = nearestExample(prompt)
-        if (example.recording.prompt !== prompt)
-          note += `The recording of the nearest example plays: “${example.label}”. `
-        this.status = 'The recorded stream plays…'
-        for await (const item of recordedPatches(
-          example.recording,
-          this.args.speed ?? 1,
-          abort.signal,
-        ))
-          take(item)
-      }
+      const live = url ? await this.#playModel(url, prompt, view) : false
+      if (url && !live) note = 'The model did not answer, so a recorded stream plays. '
+      if (!live && !abort.signal.aborted) note += await this.#playRecording(prompt, view)
       // The last patches show in the next frame. Flow measures the new nodes before the layout.
       await nextFrame()
       await nextFrame()
       await nextFrame()
-      if (abort.signal.aborted) return
-      const time = reducedMotion() ? 0 : (this.args.layoutTime ?? 400)
-      await flow.applyLayout({ positions: layered(this.nodes, this.edges) }, { duration: time })
-      await flow.fitView({ ...this.fit, duration: time })
-      const lines = skipped > 0 ? ` ${skipped} lines were not a flow step.` : ''
-      this.status = `${note}${this.nodes.length} nodes and ${this.edges.length} edges.${lines}`
+      if (!abort.signal.aborted) await this.#finish(flow, note, view.skipped)
     } finally {
-      if (frame !== null) cancelAnimationFrame(frame)
+      view.stop()
       if (this.#abort === abort) this.running = false
     }
+  }
+
+  #show(spec: Spec): void {
+    const next = toFlow(spec, this.nodes, this.edges)
+    this.nodes = next.nodes
+    this.edges = next.edges
+  }
+
+  /** Plays the stream of the model. False when the model gave no flow. */
+  async #playModel(url: string, prompt: string, view: SpecView): Promise<boolean> {
+    this.status = 'The model writes the flow…'
+    const timeout = this.args.timeout ?? SERVER_TIMEOUT
+    try {
+      for await (const item of livePatches(url, prompt, view.signal, { timeout })) view.take(item)
+      return true
+    } catch {
+      // The page never shows a broken demo: with no flow from the model, a recording plays.
+      return this.nodes.length > 0 || view.signal.aborted
+    }
+  }
+
+  /** Plays the recording of the nearest example. Returns a note when it is of another prompt. */
+  async #playRecording(prompt: string, view: SpecView): Promise<string> {
+    this.mode = 'recorded'
+    const { label, recording } = nearestExample(prompt)
+    this.status = 'The recorded stream plays…'
+    const speed = this.args.speed ?? 1
+    for await (const item of recordedPatches(recording, speed, view.signal)) view.take(item)
+    return recording.prompt === prompt
+      ? ''
+      : `The recording of the nearest example plays: “${label}”. `
+  }
+
+  /** Lays the flow out, and tells the result. */
+  async #finish(flow: FlowApi<FlowStep>, note: string, skipped: number): Promise<void> {
+    const duration = reducedMotion() ? 0 : (this.args.layoutTime ?? 400)
+    await flow.applyLayout({ positions: layered(this.nodes, this.edges) }, { duration })
+    await flow.fitView({ ...this.fit, duration })
+    const lines = skipped > 0 ? ` ${skipped} lines were not a flow step.` : ''
+    this.status = `${note}${this.nodes.length} nodes and ${this.edges.length} edges.${lines}`
   }
 
   <template>

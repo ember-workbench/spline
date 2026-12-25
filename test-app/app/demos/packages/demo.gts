@@ -22,22 +22,22 @@ const PkgNode: TOC<{ Args: NodeProps<Pkg> }> = <template>
 
 const nodeTypes = { pkg: PkgNode }
 
-const pkg = (name: string, x: number, y: number, kind: string, text: string): Pkg => ({
+const pkg = (name: string, x: number, y: number, about: Omit<Pkg['data'], 'name'>): Pkg => ({
   id: name,
   type: 'pkg',
   position: { x, y },
-  data: { name, kind, text },
+  data: { name, ...about },
   draggable: false,
 })
 
 const nodes: Pkg[] = [
-  pkg('charts', 0, 0, 'Ember addon', 'Sankey, treemap, chord, Gantt, scatter'),
-  pkg('ember', 260, 0, 'Ember addon', 'Flow, the editor, Background, MiniMap'),
-  pkg('test-support', 520, 0, 'TypeScript', 'Harnesses for each component'),
-  pkg('webgl', 0, 170, 'TypeScript', 'The canvas layer: boxes, lines, points'),
-  pkg('core', 260, 170, 'TypeScript', 'The port of @xyflow/system'),
-  pkg('layout', 520, 170, 'TypeScript', 'ELK, d3-dag, tree and force'),
-  pkg('io', 780, 170, 'TypeScript', 'Mermaid, DOT, JSON Canvas, SVG'),
+  pkg('charts', 0, 0, { kind: 'Ember addon', text: 'Sankey, treemap, chord, Gantt, scatter' }),
+  pkg('ember', 260, 0, { kind: 'Ember addon', text: 'Flow, the editor, Background, MiniMap' }),
+  pkg('test-support', 520, 0, { kind: 'TypeScript', text: 'Harnesses for each component' }),
+  pkg('webgl', 0, 170, { kind: 'TypeScript', text: 'The canvas layer: boxes, lines, points' }),
+  pkg('core', 260, 170, { kind: 'TypeScript', text: 'The port of @xyflow/system' }),
+  pkg('layout', 520, 170, { kind: 'TypeScript', text: 'ELK, d3-dag, tree and force' }),
+  pkg('io', 780, 170, { kind: 'TypeScript', text: 'Mermaid, DOT, JSON Canvas, SVG' }),
 ]
 
 const dep = (source: string, target: string): Edge => ({

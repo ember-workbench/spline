@@ -162,18 +162,158 @@ async function mouseDrag(page, a, b, { shift = false } = {}) {
 /** The first flow of the page. */
 const flowOf = page => page.locator('[data-test-spline-flow]').first()
 
-async function checkDemo(browser, url, id, gestures, mode) {
-  const phone = mode === 'touch'
-  const context = await browser.newContext(
-    phone
-      ? {
-          viewport: { width: 390, height: 844 },
-          hasTouch: true,
-          isMobile: true,
-          deviceScaleFactor: 1,
-        }
-      : { viewport: { width: 1280, height: 800 } },
+const PHONE = {
+  viewport: { width: 390, height: 844 },
+  hasTouch: true,
+  isMobile: true,
+  deviceScaleFactor: 1,
+}
+const DESKTOP = { viewport: { width: 1280, height: 800 } }
+
+/** A drag with a finger or with the mouse. */
+async function drag({ page, cdp }, a, b, { steps, hold, shift } = {}) {
+  if (cdp) await touch(cdp, line(a, b, steps), hold)
+  else await mouseDrag(page, a, b, { shift })
+}
+
+async function checkPan(run) {
+  const { page, expect } = run
+  const before = await viewportOf(page)
+  const a = await emptyPoint(page)
+  await drag(run, a, { x: a.x - 60, y: a.y - 40 })
+  const after = await viewportOf(page)
+  expect(
+    after && before && (after.x !== before.x || after.y !== before.y),
+    'a drag on the pane does not pan',
   )
+}
+
+async function checkPinch({ page, cdp, expect }) {
+  const before = await viewportOf(page)
+  const c = await emptyPoint(page, 60)
+  if (cdp) {
+    // Two fingers that move together: the zoom goes down (a zoom at its maximum can only).
+    const frames = Array.from({ length: 9 }, (_, i) => [
+      { x: c.x - 50 + i * 4, y: c.y },
+      { x: c.x + 50 - i * 4, y: c.y },
+    ])
+    await touch(cdp, frames)
+  } else {
+    await page.mouse.move(c.x, c.y)
+    await page.mouse.wheel(0, 300)
+    await page.waitForTimeout(200)
+  }
+  const after = await viewportOf(page)
+  expect(after && before && after.zoom < before.zoom, 'a pinch (or the wheel) does not zoom')
+}
+
+async function checkDrag(run) {
+  const { page, expect } = run
+  // A node of the first flow (the multiplayer demo has two flows) that is in the view.
+  const found = await firstInView(page, flowOf(page).locator('[data-test-spline-node]'))
+  if (!found) {
+    expect(false, 'no node is in the view for a drag')
+    return
+  }
+  const id = await found.item.getAttribute('data-id')
+  const before = await found.item.getAttribute('style')
+  const a = found.point
+  await drag(run, a, { x: a.x + 40, y: a.y + 30 })
+  const after = await flowOf(page)
+    .locator(`[data-test-spline-node][data-id="${id}"]`)
+    .getAttribute('style')
+  expect(after !== before, 'a drag of a node does not move it')
+}
+
+/** A tap (or a click) on the fit button of Controls, when the flow has one. */
+async function fitView({ page, cdp }) {
+  const fit = flowOf(page).locator('[data-test-spline-controls-fit-view]')
+  if ((await fit.count()) === 0) return
+  const at = await center(fit)
+  if (cdp) await touch(cdp, [[at]])
+  else await page.mouse.click(at.x, at.y)
+  await page.waitForTimeout(200)
+}
+
+/** The centers of the handles of a type in the first flow, in the view. */
+async function handlesInView(page, type) {
+  const pane = await page.locator('[data-test-spline-pane]').first().boundingBox()
+  const handles = flowOf(page).locator(`[data-test-spline-node] .spline-handle.${type}.connectable`)
+  const centers = await Promise.all((await handles.all()).map(center))
+  return centers.filter(
+    p =>
+      p.x > pane.x + 4 &&
+      p.y > pane.y + 4 &&
+      p.x < pane.x + pane.width - 4 &&
+      p.y < pane.y + pane.height - 4,
+  )
+}
+
+async function checkConnect(run) {
+  const { page, expect } = run
+  // Start from the whole flow: the pinch can leave few handles in the view.
+  await fitView(run)
+  const countEdges = () => page.locator('[data-test-spline-edge]').count()
+  const edges = await countEdges()
+  const from = (await handlesInView(page, 'source')).slice(0, 4)
+  const to = (await handlesInView(page, 'target')).reverse()
+  const pairs = from
+    .flatMap(a => to.map(b => [a, b]))
+    .filter(([a, b]) => Math.hypot(a.x - b.x, a.y - b.y) >= 30)
+  let connected = false
+  // Try pairs until one connection is valid (the demos can refuse a pair).
+  for (const [a, b] of pairs) {
+    await drag(run, a, b, { steps: 10 })
+    connected = (await countEdges()) > edges
+    if (connected) break
+  }
+  expect(connected, 'a drag from a handle to a handle does not connect')
+}
+
+/** A box around one node: from an empty point above and left of it, to below and right of it. */
+const boxCorners = page =>
+  page.evaluate(() => {
+    const empty = (x, y) =>
+      document
+        .elementFromPoint(x, y)
+        ?.matches(
+          '[data-test-spline-pane], .spline-viewport, .spline-edges, .spline-nodes, .spline-background, .spline-background *',
+        )
+    const pane = document.querySelector('[data-test-spline-pane]').getBoundingClientRect()
+    const inside = p => p.x > pane.left && p.y > pane.top && p.x < pane.right && p.y < pane.bottom
+    for (const node of document.querySelectorAll('[data-test-spline-node]')) {
+      const box = node.getBoundingClientRect()
+      const a = { x: box.left - 14, y: box.top - 14 }
+      const b = { x: box.right + 14, y: box.bottom + 14 }
+      if (inside(a) && inside(b) && empty(a.x, a.y)) return { a, b }
+    }
+    return null
+  })
+
+async function checkBox(run) {
+  const { page, cdp, expect } = run
+  const corners = await boxCorners(page)
+  expect(corners, 'no node has empty space around it for a selection box')
+  if (corners) await drag(run, corners.a, corners.b, { hold: 650, shift: true })
+  const selected = await page.locator('[data-test-spline-node].selected').count()
+  expect(
+    selected > 0,
+    `a selection box (${cdp ? 'long press' : 'Shift and a drag'}) selects no node`,
+  )
+}
+
+const GESTURES = {
+  pan: checkPan,
+  pinch: checkPinch,
+  drag: checkDrag,
+  connect: checkConnect,
+  box: checkBox,
+}
+
+/** Checks one gesture of a demo on a new page. Returns the failures. */
+async function checkDemo(browser, url, { id, gesture, mode }) {
+  const phone = mode === 'touch'
+  const context = await browser.newContext(phone ? PHONE : DESKTOP)
   const page = await context.newPage()
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
@@ -186,127 +326,7 @@ async function checkDemo(browser, url, id, gestures, mode) {
     if (!ok) failures.push(`${id} ${mode}: ${what}`)
   }
 
-  if (gestures.includes('pan')) {
-    const before = await viewportOf(page)
-    const a = await emptyPoint(page)
-    const b = { x: a.x - 60, y: a.y - 40 }
-    if (phone) await touch(cdp, line(a, b))
-    else await mouseDrag(page, a, b)
-    const after = await viewportOf(page)
-    expect(
-      after && before && (after.x !== before.x || after.y !== before.y),
-      'a drag on the pane does not pan',
-    )
-  }
-  if (gestures.includes('pinch')) {
-    const before = await viewportOf(page)
-    const c = await emptyPoint(page, 60)
-    if (phone) {
-      // Two fingers that move together: the zoom goes down (a zoom at its maximum can only).
-      const frames = Array.from({ length: 9 }, (_, i) => [
-        { x: c.x - 50 + i * 4, y: c.y },
-        { x: c.x + 50 - i * 4, y: c.y },
-      ])
-      await touch(cdp, frames)
-    } else {
-      await page.mouse.move(c.x, c.y)
-      await page.mouse.wheel(0, 300)
-      await page.waitForTimeout(200)
-    }
-    const after = await viewportOf(page)
-    expect(after && before && after.zoom < before.zoom, 'a pinch (or the wheel) does not zoom')
-  }
-  if (gestures.includes('drag')) {
-    // A node of the first flow (the multiplayer demo has two flows) that is in the view.
-    const found = await firstInView(page, flowOf(page).locator('[data-test-spline-node]'))
-    if (!found) expect(false, 'no node is in the view for a drag')
-    else {
-      const node = found.item
-      const id = await node.getAttribute('data-id')
-      const before = await node.getAttribute('style')
-      const a = found.point
-      const b = { x: a.x + 40, y: a.y + 30 }
-      if (phone) await touch(cdp, line(a, b))
-      else await mouseDrag(page, a, b)
-      const after = await flowOf(page)
-        .locator(`[data-test-spline-node][data-id="${id}"]`)
-        .getAttribute('style')
-      expect(after !== before, 'a drag of a node does not move it')
-    }
-  }
-  if (gestures.includes('connect')) {
-    // Start from the whole flow: the pinch can leave few handles in the view. A tap (or a click)
-    // on the fit button of Controls, when the flow has one.
-    const fit = flowOf(page).locator('[data-test-spline-controls-fit-view]')
-    if ((await fit.count()) > 0) {
-      const at = await center(fit)
-      if (phone) await touch(cdp, [[at]])
-      else await page.mouse.click(at.x, at.y)
-      await page.waitForTimeout(200)
-    }
-    const edges = await page.locator('[data-test-spline-edge]').count()
-    const sources = flowOf(page).locator(
-      '[data-test-spline-node] .spline-handle.source.connectable',
-    )
-    const targets = flowOf(page).locator(
-      '[data-test-spline-node] .spline-handle.target.connectable',
-    )
-    const pane = await page.locator('[data-test-spline-pane]').first().boundingBox()
-    const inPane = p =>
-      p.x > pane.x + 4 &&
-      p.y > pane.y + 4 &&
-      p.x < pane.x + pane.width - 4 &&
-      p.y < pane.y + pane.height - 4
-    /** The centers of the handles in the view. */
-    const inView = async handles =>
-      (await Promise.all((await handles.all()).map(center))).filter(inPane)
-    const from = (await inView(sources)).slice(0, 4)
-    const to = (await inView(targets)).reverse()
-    let connected = false
-    // Try pairs until one connection is valid (the demos can refuse a pair).
-    for (const a of from) {
-      for (const b of to) {
-        if (connected) break
-        if (Math.hypot(a.x - b.x, a.y - b.y) < 30) continue
-        if (phone) await touch(cdp, line(a, b, 10))
-        else await mouseDrag(page, a, b)
-        connected = (await page.locator('[data-test-spline-edge]').count()) > edges
-      }
-      if (connected) break
-    }
-    expect(connected, 'a drag from a handle to a handle does not connect')
-  }
-  if (gestures.includes('box')) {
-    // A box around one node: from an empty point above and left of it, to below and right of it.
-    const corners = await page.evaluate(() => {
-      const empty = (x, y) =>
-        document
-          .elementFromPoint(x, y)
-          ?.matches(
-            '[data-test-spline-pane], .spline-viewport, .spline-edges, .spline-nodes, .spline-background, .spline-background *',
-          )
-      const pane = document.querySelector('[data-test-spline-pane]').getBoundingClientRect()
-      for (const node of document.querySelectorAll('[data-test-spline-node]')) {
-        const box = node.getBoundingClientRect()
-        const a = { x: box.left - 14, y: box.top - 14 }
-        const b = { x: box.right + 14, y: box.bottom + 14 }
-        const inside = p =>
-          p.x > pane.left && p.y > pane.top && p.x < pane.right && p.y < pane.bottom
-        if (inside(a) && inside(b) && empty(a.x, a.y)) return { a, b }
-      }
-      return null
-    })
-    expect(corners, 'no node has empty space around it for a selection box')
-    if (corners) {
-      if (phone) await touch(cdp, line(corners.a, corners.b), 650)
-      else await mouseDrag(page, corners.a, corners.b, { shift: true })
-    }
-    const selected = await page.locator('[data-test-spline-node].selected').count()
-    expect(
-      selected > 0,
-      `a selection box (${phone ? 'long press' : 'Shift and a drag'}) selects no node`,
-    )
-  }
+  await GESTURES[gesture]({ page, cdp, expect })
   for (const error of errors) failures.push(`${id} ${mode}: page error: ${error}`)
   await context.close()
   return failures
@@ -321,18 +341,17 @@ async function main() {
   const url = `http://127.0.0.1:${server.address().port}${BASE}`
   const browser = await chromium.launch()
   const failures = []
-  let runs = 0
+  const runs = Object.entries(CHECKS).flatMap(([id, gestures]) =>
+    ['touch', 'mouse'].map(mode => ({ id, gestures, mode })),
+  )
   try {
-    for (const [id, gestures] of Object.entries(CHECKS)) {
-      for (const mode of ['touch', 'mouse']) {
-        runs++
-        // Each gesture on a new page: a gesture does not change the start of the next one.
-        const found = []
-        for (const gesture of gestures)
-          found.push(...(await checkDemo(browser, url, id, [gesture], mode)))
-        failures.push(...found)
-        console.log(`${found.length ? 'FAIL' : 'pass'}  ${id} (${mode}: ${gestures.join(', ')})`)
-      }
+    for (const { id, gestures, mode } of runs) {
+      // Each gesture on a new page: a gesture does not change the start of the next one.
+      const found = []
+      for (const gesture of gestures)
+        found.push(...(await checkDemo(browser, url, { id, gesture, mode })))
+      failures.push(...found)
+      console.log(`${found.length ? 'FAIL' : 'pass'}  ${id} (${mode}: ${gestures.join(', ')})`)
     }
   } finally {
     await browser.close()
@@ -340,7 +359,7 @@ async function main() {
   }
   for (const failure of failures) console.error(`  ${failure}`)
   console.log(
-    `demo:touch: ${runs - new Set(failures.map(f => f.split(':')[0])).size} of ${runs} runs pass`,
+    `demo:touch: ${runs.length - new Set(failures.map(f => f.split(':')[0])).size} of ${runs.length} runs pass`,
   )
   process.exit(failures.length ? 1 : 0)
 }

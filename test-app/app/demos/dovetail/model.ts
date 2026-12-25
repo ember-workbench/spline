@@ -97,35 +97,40 @@ function edgeRecord(edge: Edge): JsonObject {
   }
 }
 
-/** A node from a record, on the local node (its selection and its size stay). */
-function nodeFrom(id: string, record: JsonObject, local: Task | undefined): Task | null {
-  const position = record['position']
-  const label = record['label']
-  if (!isObject(position) || typeof label !== 'string') return null
-  const x = position['x']
-  const y = position['y']
-  if (typeof x !== 'number' || typeof y !== 'number') return null
-  if (local && local.position.x === x && local.position.y === y && local.data.label === label)
-    return local
-  return { ...(local ?? task(id, label, x, y)), position: { x, y }, data: { label } }
+function positionFrom(value: JsonValue | undefined): { x: number; y: number } | null {
+  if (!isObject(value)) return null
+  const { x, y } = value
+  return typeof x === 'number' && typeof y === 'number' ? { x, y } : null
 }
 
+/** A node from a record, on the local node (its selection and its size stay). */
+function nodeFrom(id: string, record: JsonObject, local: Task | undefined): Task | null {
+  const { label } = record
+  const position = positionFrom(record['position'])
+  if (!position || typeof label !== 'string') return null
+  const { x, y } = position
+  if (local?.position.x === x && local.position.y === y && local.data.label === label) return local
+  return { ...(local ?? task(id, label, x, y)), position, data: { label } }
+}
+
+const textOrNull = (value: JsonValue | undefined) => (typeof value === 'string' ? value : null)
+
+/** True when two edges have the same nodes and the same handles. */
+const sameEnds = (a: Edge, b: Edge) =>
+  JSON.stringify(edgeRecord(a)) === JSON.stringify(edgeRecord(b))
+
 function edgeFrom(id: string, record: JsonObject, local: Edge | undefined): Edge | null {
-  const { source, target, sourceHandle, targetHandle } = record
+  const { source, target } = record
   if (typeof source !== 'string' || typeof target !== 'string') return null
-  const handles = {
-    sourceHandle: typeof sourceHandle === 'string' ? sourceHandle : null,
-    targetHandle: typeof targetHandle === 'string' ? targetHandle : null,
+  const edge: Edge = {
+    ...local,
+    id,
+    source,
+    target,
+    sourceHandle: textOrNull(record['sourceHandle']),
+    targetHandle: textOrNull(record['targetHandle']),
   }
-  if (
-    local &&
-    local.source === source &&
-    local.target === target &&
-    (local.sourceHandle ?? null) === handles.sourceHandle &&
-    (local.targetHandle ?? null) === handles.targetHandle
-  )
-    return local
-  return { ...local, id, source, target, ...handles }
+  return local && sameEnds(local, edge) ? local : edge
 }
 
 /** Writes the records of `items` to `map`, and deletes the records of the items that went. */
@@ -159,6 +164,13 @@ function readAll<T extends { id: string }>(
     if (item) out.push(item)
   }
   return out
+}
+
+/** The name and the color of a user from the awareness, or null. */
+function peerFrom(user: JsonValue | undefined): Peer | null {
+  if (!isObject(user)) return null
+  const { name, color } = user
+  return typeof name === 'string' && typeof color === 'string' ? { name, color } : null
 }
 
 // --- One user ----------------------------------------------------------------------------
@@ -267,15 +279,13 @@ export class FlowPane {
 
   /** Reads the selection of the other users from the awareness. */
   #readPeers(): void {
+    const { awareness } = this.handle
     const peers = new Map<string, Peer>()
-    for (const [clientId, state] of this.handle.awareness.getStates()) {
-      if (clientId === this.handle.awareness.clientId) continue
-      const user = state['user']
+    for (const [clientId, state] of awareness.getStates()) {
+      const user = clientId === awareness.clientId ? null : peerFrom(state['user'])
       const selected = state['selected']
-      if (!isObject(user) || !Array.isArray(selected)) continue
-      const { name, color } = user
-      if (typeof name !== 'string' || typeof color !== 'string') continue
-      for (const id of selected) if (typeof id === 'string') peers.set(id, { name, color })
+      if (!user || !Array.isArray(selected)) continue
+      for (const id of selected) if (typeof id === 'string') peers.set(id, user)
     }
     this.#peers = peers
     this.nodes = this.#withPeers(this.nodes)
@@ -322,6 +332,8 @@ export class Multiplayer {
   readonly room: string
   #destroyed = false
   #closeServer: (() => void) | null = null
+  /** The panes that are not closed: also the panes that connect. */
+  #open: FlowPane[] = []
 
   constructor(readonly options: MultiplayerOptions) {
     this.room = options.room ?? `flow:${randomId()}`
@@ -332,20 +344,24 @@ export class Multiplayer {
     // Start after the render that made the demo: the panes change tracked state.
     await Promise.resolve()
     const { syncUrl } = this.options
-    if (syncUrl) {
-      const url = syncUrl
-      const panes = this.#panes(() => new WebSocketTransport({ url }))
-      try {
-        await withTimeout(this.#join(panes), this.options.timeout ?? SERVER_TIMEOUT, 'sync server')
-        if (this.#destroyed) return
-        this.panes = panes
-        this.mode = 'live'
-        return
-      } catch {
-        await Promise.all(panes.map(pane => pane.destroy()))
-      }
+    if (syncUrl && (await this.#startLive(syncUrl))) return
+    if (!this.#destroyed) await this.#startInPage()
+  }
+
+  /** Connects to the sync server. False when it does not answer: then no pane is open. */
+  async #startLive(url: string): Promise<boolean> {
+    const panes = this.#panes(() => new WebSocketTransport({ url }))
+    try {
+      await withTimeout(this.#join(panes), this.options.timeout ?? SERVER_TIMEOUT, 'sync server')
+      this.#show(panes, 'live')
+      return true
+    } catch {
+      await this.#closePanes()
+      return false
     }
-    if (this.#destroyed) return
+  }
+
+  async #startInPage(): Promise<void> {
     const room = this.room
     const page = inPageServer<{ id: string }>({
       allowAnonymous: true,
@@ -355,9 +371,13 @@ export class Multiplayer {
     this.#closeServer = () => page.server.close()
     const panes = this.#panes(page.connect)
     await this.#join(panes)
+    this.#show(panes, 'in-page')
+  }
+
+  #show(panes: FlowPane[], mode: SyncMode): void {
     if (this.#destroyed) return
     this.panes = panes
-    this.mode = 'in-page'
+    this.mode = mode
   }
 
   #panes(transport: () => ClientTransport): FlowPane[] {
@@ -365,6 +385,7 @@ export class Multiplayer {
     const ben = new FlowPane(BEN, transport, this.room)
     // Ana puts the first flow in the new room. Ben gets it through the server.
     ana.seed(seedNodes(), seedEdges())
+    this.#open.push(ana, ben)
     return [ana, ben]
   }
 
@@ -374,9 +395,13 @@ export class Multiplayer {
     await ben!.start()
   }
 
+  async #closePanes(): Promise<void> {
+    await Promise.all(this.#open.splice(0).map(pane => pane.destroy()))
+  }
+
   async destroy(): Promise<void> {
     this.#destroyed = true
-    await Promise.all(this.panes.map(pane => pane.destroy()))
+    await this.#closePanes()
     this.#closeServer?.()
   }
 }
