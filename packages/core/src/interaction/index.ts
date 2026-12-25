@@ -31,9 +31,11 @@ function align(
   for (const line of lines) {
     for (const offset of anchors) {
       const distance = Math.abs(start + offset - line)
-      if (distance > threshold || distance >= bestDistance) continue
-      best = { line, start: line - offset }
-      bestDistance = distance
+      // A distance that is not a number fails the two tests.
+      if (distance <= threshold && distance < bestDistance) {
+        best = { line, start: line - offset }
+        bestDistance = distance
+      }
     }
   }
   return best
