@@ -3,7 +3,21 @@
   min-height: 100vh;
   background: var(--background);
   color: var(--foreground);
-  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  /* The two fonts of each Workbench site (BRAND.md section 10). The Joinery parts read them. */
+  --font-sans:
+    Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--font-sans);
+  /* The code of the Code tab follows the theme: the GitHub high-contrast pair (section 11). */
+  --code-bg: light-dark(#ffffff, #0a0c10);
+  --code-fg: light-dark(#0e1116, #f0f3f6);
+  --code-line: light-dark(#d1d9e0, #3d444d);
+  --tok-key: light-dark(#a0111f, #ff9492);
+  --tok-str: light-dark(#032563, #addcff);
+  --tok-num: light-dark(#023b95, #91cbff);
+  --tok-com: light-dark(#66707b, #bdc4cc);
+  --tok-tag: light-dark(#024c1a, #72f088);
+  color-scheme: light;
 
   /* The Spline palette for the chart tokens of Joinery: magenta first. */
   --chart-1: #db2777;
@@ -14,6 +28,7 @@
 }
 
 .dark .demo-page {
+  color-scheme: dark;
   --chart-1: #f472b6;
   --chart-2: #38bdf8;
   --chart-3: #2dd4bf;
@@ -141,8 +156,8 @@
   inset: 0;
   display: flex;
   flex-direction: column;
-  background: #0b0b10;
-  color: #e4e4e7;
+  background: var(--code-bg);
+  color: var(--code-fg);
 }
 
 .demo-files {
@@ -150,16 +165,7 @@
   flex-wrap: wrap;
   gap: 4px;
   padding: 8px;
-  border-bottom: 1px solid #27272a;
-}
-
-.demo-files button {
-  color: #a1a1aa;
-}
-
-.demo-files button[aria-pressed='true'] {
-  background: #27272a;
-  color: #fafafa;
+  border-bottom: 1px solid var(--code-line);
 }
 
 .demo-code pre {
@@ -167,10 +173,36 @@
   margin: 0;
   padding: 16px;
   overflow: auto;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-ligatures: none;
   font-size: 12.5px;
-  line-height: 1.55;
+  line-height: 1.7;
   tab-size: 2;
+}
+
+/* The browser gives <code> its own monospace font: take the font of the <pre>. */
+.demo-code code {
+  font: inherit;
+}
+
+.demo-code .tok-key {
+  color: var(--tok-key);
+}
+
+.demo-code .tok-str {
+  color: var(--tok-str);
+}
+
+.demo-code .tok-num {
+  color: var(--tok-num);
+}
+
+.demo-code .tok-com {
+  color: var(--tok-com);
+}
+
+.demo-code .tok-tag {
+  color: var(--tok-tag);
 }
 
 .demo-loading {
@@ -222,4 +254,77 @@
 .demo-mode[data-mode='in-page']::before,
 .demo-mode[data-mode='recorded']::before {
   background: #d97706;
+}
+
+/* The bar of the demo page touches the edges of the window. */
+body:has(.demo-bar) {
+  margin: 0;
+}
+
+/* The bar of the demo page: the bar of each Workbench site (BRAND.md sections 2 and 13). It is
+   dark in both themes, 56px high. */
+.demo-bar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  box-sizing: border-box;
+  min-height: 56px;
+  padding: 0 16px;
+  background: #0b0b14;
+  border-bottom: 1px solid rgb(255 255 255 / 0.12);
+  color-scheme: dark;
+}
+
+.demo-bar ul {
+  display: flex;
+  gap: clamp(0.75rem, 2vw, 1.25rem);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.demo-bar a {
+  color: #cbd5e1;
+  font-size: 15px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.demo-bar a:hover,
+.demo-bar .demo-brand {
+  color: #f8fafc;
+}
+
+.demo-bar .demo-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+.demo-bar :focus-visible {
+  outline: 2px solid #f8fafc;
+  outline-offset: 2px;
+}
+
+@media (max-width: 575px) {
+  .demo-bar a {
+    font-size: 14px;
+  }
+}
+
+/* The shared Ember Workbench footer (workbench-footer.css) with the Spline accent. */
+.demo-page .wb-footer {
+  --wb-accent: #be185d;
+}
+
+.dark .demo-page .wb-footer {
+  --wb-accent: #f472b6;
 }

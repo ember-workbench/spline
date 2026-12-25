@@ -1,5 +1,6 @@
 import { Page } from 'kolay/components'
 import { headingAnchors } from '../heading-anchors.ts'
+import { codeCopy } from '../code-copy.ts'
 
 <template>
   <Page>
@@ -10,7 +11,7 @@ import { headingAnchors } from '../heading-anchors.ts'
       <div class='guide-error' role='alert'>{{String error}}</div>
     </:error>
     <:success as |Prose|>
-      <article class='guide-prose' {{headingAnchors}}><Prose /></article>
+      <article class='guide-prose' {{headingAnchors}} {{codeCopy}}><Prose /></article>
     </:success>
   </Page>
 </template>

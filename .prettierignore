@@ -23,6 +23,8 @@ scripts/workbench-footer/
 docs/site/workbench-footer.css
 docs-app/app/components/workbench-footer.gts
 docs-app/app/styles/workbench-footer.css
+test-app/app/components/workbench-footer.gts
+test-app/app/styles/workbench-footer.css
 # The skillsaw pages and their assets: the skillsaw CLI writes them (`prd build`, `tree build`).
 docs/index.html
 docs/tree.json

@@ -5,10 +5,12 @@ import Component from '@glimmer/component'
 import { tracked } from '@glimmer/tracking'
 import { on } from '@ember/modifier'
 import { fn } from '@ember/helper'
+import { htmlSafe } from '@ember/template'
 import { modifier } from 'ember-modifier'
 import { Button } from '@ember-joinery/ember'
 import type { ComponentLike } from '@glint/template'
 import type { DemoInfo } from './registry.ts'
+import { highlightCode } from './highlight.ts'
 
 export interface DemoFrameSignature {
   Element: HTMLElement
@@ -77,6 +79,11 @@ export default class DemoFrame extends Component<DemoFrameSignature> {
     return this.files?.[this.file]?.code ?? ''
   }
 
+  /** The source with its syntax colours. highlightCode escapes the source, so it is safe. */
+  get codeHtml() {
+    return htmlSafe(highlightCode(this.code))
+  }
+
   get isDemo(): boolean {
     return this.tab === 'demo'
   }
@@ -143,7 +150,7 @@ export default class DemoFrame extends Component<DemoFrameSignature> {
                   >{{file.name}}</Button>
                 {{/each}}
               </div>
-              <pre tabindex="0" data-test-demo-code><code>{{this.code}}</code></pre>
+              <pre tabindex="0" data-test-demo-code><code>{{this.codeHtml}}</code></pre>
             {{else}}
               <p class="demo-loading">Loading the source…</p>
             {{/if}}

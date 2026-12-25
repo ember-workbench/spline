@@ -16,7 +16,8 @@
   margin: 0;
   padding: 6px 12px 8px;
   border-bottom: 1px solid var(--border);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-ligatures: none;
   font-size: 12px;
 }
 

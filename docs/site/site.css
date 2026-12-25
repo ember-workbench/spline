@@ -18,18 +18,25 @@
 :root {
   --font-sans:
     Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* A code block follows the theme: the GitHub high-contrast pair (BRAND.md section 11). */
+  --code-bg: light-dark(#ffffff, #0a0c10);
+  --code-fg: light-dark(#0e1116, #f0f3f6);
+  --code-line: light-dark(#d1d9e0, #3d444d);
+  --tok-key: light-dark(#a0111f, #ff9492); /* keywords, operators */
+  --tok-fn: light-dark(#622cbc, #dbb7ff); /* functions, commands */
+  --tok-str: light-dark(#032563, #addcff); /* strings */
+  --tok-com: light-dark(#66707b, #bdc4cc); /* comments */
   /* The magenta of Spline. The deep tone is AA on white for text. */
   --magenta: #db2777;
   --magenta-bright: #f472b6;
   --magenta-deep: #be185d;
   --site-accent: var(--magenta-deep);
-  /* The hero and the code blocks are dark in the two schemes, as an editor is. */
+  /* The hero is dark in the two schemes. */
   --site-ink: #12060d;
   --site-ink-text: #fdf2f8;
   --site-ink-muted: #f5c6de;
   --site-ink-accent: #f472b6;
-  --site-code: #1a0b14;
   --site-code-text: #fce7f3;
   --site-glow: #db2777;
   --space-gutter: clamp(1rem, 4vw, 2rem);
@@ -96,7 +103,7 @@
     color: var(--foreground);
     border-radius: calc(var(--radius) * 0.6);
     background: var(--muted);
-    font-size: 0.88em;
+    font-size: 0.86em;
     overflow-wrap: anywhere;
   }
 }
@@ -349,10 +356,10 @@
   max-width: 48rem;
   margin: 0 0 1.25rem;
   color: var(--site-ink-text);
-  font-size: clamp(2.4rem, 6vw, 4rem);
+  font-size: clamp(2.4rem, 6vw, 4.25rem);
   font-weight: 800;
   line-height: 1.05;
-  letter-spacing: -0.035em;
+  letter-spacing: -0.03em;
 }
 
 .accent-text {
@@ -503,10 +510,10 @@ main > section {
 
 main > section > h2 {
   margin: 0 0 1rem;
-  font-size: clamp(1.75rem, 3.5vw, 2.25rem);
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  line-height: 1.15;
+  font-size: clamp(1.8rem, 4vw, 2.6rem);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
 }
 
 main > section > h2 + p {
@@ -672,17 +679,18 @@ h2:hover > .section-link,
   margin: 0;
 }
 
-/* ---- code blocks: one dark surface in the two schemes ------------------------------------ */
+/* ---- code blocks: they follow the theme of the page (BRAND.md section 11) ------------------ */
 
 pre {
   margin: 0 0 var(--space-gap);
-  padding: 1.25rem 1.5rem;
+  padding: 1rem 1.1rem;
   overflow-x: auto;
-  border-radius: calc(var(--radius) * 1.4);
-  background: var(--site-code);
-  color: var(--site-code-text);
-  font-size: clamp(0.75rem, 0.65rem + 0.35vw, 0.875rem);
-  line-height: 1.65;
+  border: 1px solid var(--code-line);
+  border-radius: 0.7rem;
+  background: var(--code-bg);
+  color: var(--code-fg);
+  font-size: 0.82rem;
+  line-height: 1.7;
   tab-size: 2;
 }
 
@@ -693,23 +701,19 @@ pre > code {
 }
 
 pre .k {
-  color: #ff9cc8;
+  color: var(--tok-key);
 }
 
 pre .s {
-  color: #b8e0ff;
+  color: var(--tok-str);
 }
 
 pre .c {
-  color: #c9a9bb;
+  color: var(--tok-com);
 }
 
 pre .t {
-  color: #ffd08a;
-}
-
-.dark pre {
-  border: 1px solid rgb(255 255 255 / 0.08);
+  color: var(--tok-fn);
 }
 
 /* ---- footer ------------------------------------------------------------------------------- */
@@ -717,4 +721,74 @@ pre .t {
 .wb-footer {
   /* The shared Ember Workbench footer (workbench-footer.css) with the Spline accent. */
   --wb-accent: var(--site-accent);
+}
+
+/* JetBrains Mono joins |> and => into one glyph. Code must show each character. It comes after
+   each `font` shorthand, because a shorthand sets the ligatures again (BRAND.md section 10). */
+code,
+pre {
+  font-variant-ligatures: none;
+}
+
+/* The bar is dark in both themes, so it is one piece with the hero. It is the bar of the
+   skillsaw site: the same colour, line, height and type on each Workbench site. */
+body .site-nav {
+  background: #0b0b14;
+  border-bottom: 1px solid rgb(255 255 255 / 0.12);
+  box-shadow: none;
+  color-scheme: dark;
+}
+
+body .site-nav > .container {
+  min-height: 56px;
+  padding-block: 0;
+}
+
+body .site-nav ul,
+body .site-nav li {
+  margin-block: 0;
+  padding-block: 0;
+}
+
+body .site-nav a,
+body .site-nav a:visited {
+  color: #cbd5e1 !important;
+  font-size: 15px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+body .site-nav a:hover,
+body .site-nav .brand a,
+body .site-nav a.brand,
+body .site-nav .brand-link,
+body .site-nav .brand-link strong {
+  color: #f8fafc !important;
+}
+
+body .site-nav a.brand,
+body .site-nav .brand a,
+body .site-nav .brand-link {
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+body .site-nav button,
+body .site-nav [role='button'] {
+  color: #f8fafc;
+  background: rgb(255 255 255 / 0.08);
+  border-color: rgb(255 255 255 / 0.12);
+}
+
+body .site-nav :focus-visible {
+  outline-color: #f8fafc;
+}
+
+@media (max-width: 575px) {
+  body .site-nav a,
+  body .site-nav a:visited {
+    font-size: 14px;
+  }
 }

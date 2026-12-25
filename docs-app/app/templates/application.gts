@@ -13,13 +13,13 @@ const WIDE = typeof matchMedia === 'function' && matchMedia('(min-width: 861px)'
 <template>
   <header class='guide-header'>
     <a class='guide-brand' href={{SITE}}>
-      <img src={{LOGO}} alt='' width='26' height='26' />
+      <img src={{LOGO}} alt='' width='28' height='28' />
       <strong>Spline</strong>
       <span class='guide-tag'>Guide</span>
     </a>
     <nav aria-label='Site'>
       <GuidePalette />
-      <a href={{SITE}}>Home</a>
+      <a class='wide-only' href={{SITE}}>Home</a>
       <a href='https://github.com/joegaudet/spline'>GitHub</a>
     </nav>
   </header>

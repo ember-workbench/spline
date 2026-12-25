@@ -19,6 +19,12 @@
       "file": "docs-app/app/components/workbench-footer.gts",
       "base": "https://ember-workbench.dev/spline/",
       "css": "docs-app/app/styles/workbench-footer.css"
+    },
+    {
+      "type": "gts",
+      "file": "test-app/app/components/workbench-footer.gts",
+      "base": "https://joegaudet.com/spline/",
+      "css": "test-app/app/styles/workbench-footer.css"
     }
   ]
 }

@@ -5,6 +5,8 @@ The plan and every decision behind it: the PRD at
 `docs/adr/`. Change a decision only with the maintainer's agreement, and record the change in the
 PRD and in an ADR. Write the docs in ASD-STE100 Simplified Technical English.
 
+Before you change the site, the guide or a demo, read https://ember-workbench.dev/BRAND.md.
+
 ## The gate
 
 Use Node 24. Node 22 stops ESLint with `ERR_REQUIRE_CYCLE_MODULE`, and Kolay needs

@@ -1,7 +1,12 @@
 /* The Spline guide: the layout of the sibling guides, in the pink of the Spline gem. */
 :root {
-  --g-font: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --g-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* The two fonts of each Workbench site (BRAND.md section 10). */
+  --g-font:
+    Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --g-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* The Joinery parts (the search palette, Kbd) take the fonts of the page. */
+  --font-sans: var(--g-font);
+  --font-mono: var(--g-mono);
   --g-bg: #ffffff;
   --g-surface: #f4f7f8;
   --g-fg: #172026;
@@ -12,7 +17,10 @@
   /* Amber-700: the brand amber (#f59e0b) is too light for small text on white. */
   --g-amber: #a16207;
   --g-coral: #b91c1c;
-  --g-code-bg: #f6f8f9;
+  /* A code block follows the page: the GitHub high-contrast pair (BRAND.md section 11). */
+  --code-bg: light-dark(#ffffff, #0a0c10);
+  --code-fg: light-dark(#0e1116, #f0f3f6);
+  --code-line: light-dark(#d1d9e0, #3d444d);
   --g-gutter: 16px;
   color-scheme: light dark;
 }
@@ -28,7 +36,6 @@
     --g-accent-soft: rgb(244 114 182 / 0.12);
     --g-amber: #f59e0b;
     --g-coral: #fb7185;
-    --g-code-bg: #0f171a;
   }
 }
 
@@ -77,20 +84,31 @@ body {
   margin: 0;
   background: var(--g-bg);
   color: var(--g-fg);
-  font: 16px/1.65 var(--g-font);
+  font: 400 1rem/1.65 var(--g-font);
 }
 
 a {
   color: var(--g-accent);
 }
 
-/* Anchor jumps land below the sticky header. */
+/*
+ * The sticky bar (56px high) covers no focused element and no anchor target. The two values
+ * add: an anchor jump puts an h2 or h3 1rem below the bar (BRAND.md section 12).
+ */
 html {
-  scroll-padding-top: 5rem;
+  scroll-padding-top: 4rem;
+}
+
+:is(h2, h3)[id] {
+  scroll-margin-top: 1rem;
 }
 
 /* ---- header and layout --------------------------------------------------------------- */
 
+/*
+ * The bar of the landing page (BRAND.md sections 2 and 12): dark in both themes, 56px high,
+ * with the same line, colours and type. Pixels, as on the landing page.
+ */
 .guide-header {
   position: sticky;
   top: 0;
@@ -99,46 +117,70 @@ html {
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  padding: 0.7rem clamp(var(--g-gutter), 3vw, 2rem);
-  background: color-mix(in srgb, var(--g-bg) 85%, transparent);
-  backdrop-filter: blur(12px);
-  border-bottom: 1px solid var(--g-border);
+  min-height: 56px;
+  padding: 0 clamp(var(--g-gutter), 3vw, 2rem);
+  background: #0b0b14;
+  border-bottom: 1px solid rgb(255 255 255 / 0.12);
+  color: #f8fafc;
+  color-scheme: dark;
 }
 
 .guide-brand {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  color: inherit;
+  color: #f8fafc;
+  font-size: 17px;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
   text-decoration: none;
 }
 
+.guide-brand strong {
+  font-weight: 800;
+}
+
+/* The dark accent of the guide: it reads on the dark bar in both themes. */
 .guide-tag {
   padding: 0.05rem 0.5rem;
   border-radius: 999px;
-  background: var(--g-accent-soft);
-  color: var(--g-accent);
-  font-size: 0.75rem;
+  background: rgb(244 114 182 / 0.12);
+  color: #f472b6;
+  font-size: 12px;
   font-weight: 700;
+  letter-spacing: 0;
 }
 
 .guide-header nav {
   display: flex;
+  align-items: center;
   gap: 1.25rem;
 }
 
 .guide-header nav a {
-  color: var(--g-muted);
+  color: #cbd5e1;
+  font-size: 15px;
   font-weight: 500;
   text-decoration: none;
 }
 
 .guide-header nav a:hover {
-  color: var(--g-fg);
+  color: #f8fafc;
 }
 
-.guide-header nav {
-  align-items: center;
+.guide-header :focus-visible {
+  outline-color: #f8fafc;
+}
+
+/* On a phone the bar keeps one line: the links in `wide-only` go (BRAND.md section 2). */
+@media (max-width: 575px) {
+  .guide-header nav a {
+    font-size: 14px;
+  }
+
+  .guide-header .wide-only {
+    display: none;
+  }
 }
 
 /* ---- the Scribe palette (guide-palette.gts) ------------------------------------------- */
@@ -159,14 +201,19 @@ html {
   --ring: var(--g-accent);
 }
 
-/* The header's backdrop-filter holds fixed children in its box: let the backdrop cover the page. */
-.guide-header:has(.scribe-palette-backdrop) {
-  backdrop-filter: none;
-}
-
+/* The search button is in the dark bar: it takes the colours of the bar, in both themes. */
 .guide-search {
   gap: 0.75rem;
-  color: var(--g-muted);
+  --background: rgb(255 255 255 / 0.08);
+  --foreground: #f8fafc;
+  --accent: rgb(255 255 255 / 0.14);
+  --accent-foreground: #f8fafc;
+  --muted: rgb(255 255 255 / 0.12);
+  --muted-foreground: #cbd5e1;
+  --border: rgb(255 255 255 / 0.12);
+  --input: rgb(255 255 255 / 0.12);
+  --ring: #f8fafc;
+  color: #cbd5e1;
 }
 
 .guide-search-keys {
@@ -290,16 +337,23 @@ html {
 
 /* ---- prose --------------------------------------------------------------------------- */
 
+/* The text of a page is 46rem wide or less (BRAND.md section 12). */
 .guide-prose {
-  max-width: 50rem;
+  max-width: 46rem;
+}
+
+/* The type scale of BRAND.md section 10: a guide h1 is 45px on a wide screen. */
+.guide-prose :is(h1, h2, h3, h4) {
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
 }
 
 .guide-prose h1 {
   margin: 0.5rem 0 0.75rem;
-  font-size: clamp(2rem, 4vw, 2.6rem);
+  font-size: clamp(2rem, 5vw, 2.8rem);
   font-weight: 800;
-  letter-spacing: -0.025em;
-  line-height: 1.1;
+  letter-spacing: -0.03em;
 }
 
 .guide-prose h1 + p {
@@ -311,9 +365,8 @@ html {
   margin: 3rem 0 0.75rem;
   padding-top: 1.25rem;
   border-top: 1px solid var(--g-border);
-  font-size: 1.5rem;
+  font-size: 1.6rem;
   font-weight: 700;
-  letter-spacing: -0.015em;
 }
 
 /* The "#" link a heading gets for sharing; shown on hover or focus. */
@@ -346,17 +399,46 @@ html {
   padding: 0.1em 0.35em;
   border-radius: 5px;
   background: var(--g-accent-soft);
-  font: 0.88em var(--g-mono);
+  font: 0.86em var(--g-mono);
+  /* JetBrains Mono joins `=>` into one glyph: code must show each character. */
+  font-variant-ligatures: none;
 }
 
 .guide-prose pre:not(.example pre) {
   margin: 1.25rem 0;
-  padding: 1rem 1.25rem;
+  padding: 1rem 1.1rem;
   overflow-x: auto;
-  border: 1px solid var(--g-border);
-  border-radius: 12px;
-  background: var(--g-code-bg) !important;
-  font: 0.86rem/1.6 var(--g-mono);
+  border: 1px solid var(--code-line);
+  border-radius: 0.7rem;
+  background: var(--code-bg) !important;
+  color: var(--code-fg);
+  font: 0.82rem/1.7 var(--g-mono);
+  /* JetBrains Mono joins `=>` into one glyph: code must show each character. */
+  font-variant-ligatures: none;
+}
+
+/*
+ * The copy button of a code block (code-copy.ts). It is in the <pre>, so it stays at the right
+ * edge when the code scrolls: a sticky inset in percent is a part of the scroll box.
+ */
+.guide-prose pre > .code-copy {
+  position: sticky;
+  left: calc(100% - 4.5rem - 1.1rem);
+  float: right;
+  width: 4.5rem;
+  margin: -0.35rem 0 0 0.5rem;
+  padding: 0.2rem 0;
+  border: 1px solid var(--code-line);
+  border-radius: 8px;
+  background: var(--code-bg);
+  color: var(--code-fg);
+  font: 500 0.75rem var(--g-font);
+  cursor: pointer;
+}
+
+.guide-prose pre > .code-copy:focus-visible {
+  outline: 2px solid var(--g-accent);
+  outline-offset: 2px;
 }
 
 .guide-prose table {
@@ -428,6 +510,7 @@ html {
 .example-note {
   color: var(--g-amber);
   font: 600 0.78rem var(--g-mono);
+  font-variant-ligatures: none;
 }
 
 .example-stage {
@@ -467,6 +550,7 @@ html {
   background: var(--g-bg);
   color: var(--g-fg);
   font: 0.9rem var(--g-mono);
+  font-variant-ligatures: none;
 }
 
 .example-preview input:focus-visible {
@@ -512,6 +596,7 @@ html {
   margin: 0 0 0.9rem;
   overflow: auto;
   font: 0.78rem/1.5 var(--g-mono);
+  font-variant-ligatures: none;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -531,14 +616,17 @@ html {
 .example-code {
   max-height: 34rem;
   overflow: auto;
-  background: var(--g-code-bg);
+  background: var(--code-bg);
+  color: var(--code-fg);
 }
 
 .example-code pre {
   margin: 0;
   padding: 1rem 1.25rem;
   background: transparent !important;
-  font: 0.84rem/1.6 var(--g-mono);
+  font: 0.82rem/1.7 var(--g-mono);
+  /* JetBrains Mono joins `=>` into one glyph: code must show each character. */
+  font-variant-ligatures: none;
 }
 
 /* The live part of an example. A flow fills its parent, so each example gives its flow a size. */
@@ -564,6 +652,7 @@ html {
   margin: 0;
   color: var(--g-muted);
   font: 0.8rem/1.5 var(--g-mono);
+  font-variant-ligatures: none;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -696,4 +785,5 @@ html {
 
 .example-json textarea {
   font: 0.8rem/1.5 var(--g-mono);
+  font-variant-ligatures: none;
 }

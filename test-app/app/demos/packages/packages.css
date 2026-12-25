@@ -36,7 +36,8 @@
 }
 
 .pk-name {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-ligatures: none;
   font-size: 12px;
   font-weight: 600;
 }
