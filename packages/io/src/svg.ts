@@ -91,19 +91,24 @@ const UNSAFE_SVG = [
 /** An animation of a link: it can give the link any URL. */
 const ANIMATED_LINK = /\battributeName\s*=[ \t\n\f\r]*(?:"[^"]*|'[^']*|[^ \t\n\f\r"'=>]*)href\b/i
 
-/** The text with its references to white space and its numeric references as characters. */
+/** A script URL in the value of an attribute. A URL parser ignores the tabs and the line ends. */
+const SCRIPT_URL = /=[ \t\n\f\r]*(?:"[^"]*|'[^']*|[^ \t\n\f\r"'=>]*)(?:javascript|vbscript)\s*:/i
+
+/** The text with its references to white space, to `:` and to a number as characters. */
 function decodeReferences(text: string): string {
-  const spaces = text.replace(/&(?:Tab|NewLine);/g, ' ')
-  return spaces.replace(/&#(?:x([\da-f]+)|(\d+));?/gi, (_, hex?: string, decimal?: string) => {
+  const named = text.replace(/&(?:Tab|NewLine);/g, '\t').replace(/&colon;/g, ':')
+  return named.replace(/&#(?:x([\da-f]+)|(\d+));?/gi, (_, hex?: string, decimal?: string) => {
     const code = hex === undefined ? Number(decimal) : parseInt(hex, 16)
     return code <= 0x10ffff ? String.fromCodePoint(code) : ''
   })
 }
 
 function assertSafe(fragment: string, id: string): string {
+  const decoded = decodeReferences(fragment)
   const unsafe =
     UNSAFE_SVG.find(pattern => pattern.test(fragment)) ??
-    (ANIMATED_LINK.test(decodeReferences(fragment)) ? ANIMATED_LINK : undefined)
+    (ANIMATED_LINK.test(decoded) ? ANIMATED_LINK : undefined) ??
+    (SCRIPT_URL.test(decoded.replace(/[\t\n\r]/g, '')) ? SCRIPT_URL : undefined)
   if (unsafe) {
     throw new Error(`exportSvg: nodeSvg returned unsafe SVG for the node "${id}" (${unsafe}).`)
   }

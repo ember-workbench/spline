@@ -160,6 +160,29 @@ describe('exportSvg', () => {
     expect(draw(`<g attributeName="x" data-a='href'/>`)).toContain('data-a')
   })
 
+  it('refuses each form of a script URL in an attribute', () => {
+    const urls = [
+      'javascript:x',
+      ' VBScript:x',
+      '&#106;avascript:x',
+      'java&#x73;cript&#58;x',
+      'javascript&colon;x',
+      'java&#10;script:x',
+      'java&Tab;scr&NewLine;ipt:x',
+      '&#13;j\tavascript:x',
+      '#a;java&#115;cript:x',
+    ]
+    for (const url of urls)
+      for (const value of [`"${url}"`, `'${url}'`])
+        for (const equals of ['=', ' = ', '\n=\t'])
+          expect(() => draw(`<a action${equals}${value}/>`)).toThrow(/unsafe/)
+    expect(() => draw('<a action=java&#115;cript:x />')).toThrow(/unsafe/)
+    // A text is not a URL, and neither is a different scheme.
+    const safe =
+      '<a action="java&#115;cripts:x"/><text>It is Java&#115;cript: a &quot;b&quot;</text>'
+    expect(draw(safe)).toContain(safe)
+  })
+
   it('permits only a link to a place in the document', () => {
     for (const href of ['"#a"', "'#a'", '" #a"', "'\t#a'"])
       expect(draw(`<use href=${href}/>`)).toContain(href)
@@ -185,6 +208,10 @@ describe('exportSvg', () => {
       `/on${'a'.repeat(long)}`,
       `javascript${' '.repeat(long)}`,
       '&#1'.repeat(long),
+      '='.repeat(long),
+      `=${' '.repeat(long)}`,
+      '="'.repeat(long),
+      `=${'a'.repeat(long)}`,
     ]
     for (const text of texts) {
       const start = performance.now()
