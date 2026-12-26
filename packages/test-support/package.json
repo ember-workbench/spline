@@ -1,6 +1,6 @@
 {
   "name": "@spline-ts/test-support",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Harnessed harnesses for the Spline components: FlowHarness, NodeHarness, EdgeHarness and a harness for each chart.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",

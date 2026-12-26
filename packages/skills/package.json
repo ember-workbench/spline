@@ -1,6 +1,6 @@
 {
   "name": "@spline-ts/skills",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Installs the Spline agent skill into the .claude/ directory of a repo.",
   "keywords": [
     "claude",
