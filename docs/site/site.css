@@ -326,13 +326,14 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.6rem;
-  color: var(--site-ink-accent);
+  color: var(--site-ink-muted);
 }
 
+/* The headline has the colour of the tool, flat (BRAND.md, section 3). */
 .hero h1 {
   max-width: 48rem;
   margin: 0 0 1.25rem;
-  color: var(--site-ink-text);
+  color: var(--site-ink-accent);
   font-size: clamp(2.4rem, 6vw, 4rem);
   font-weight: 600;
   line-height: 1.05;
