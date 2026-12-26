@@ -4,7 +4,7 @@
 > The flow engine is a port of @xyflow/system (MIT). A static node has no event listener: the
 > pane has one listener for each event type, and the interactive parts of a node (handles,
 > toolbar, resizer) mount only when the node is engaged (hover or focus) or active (drag).
-> Spline is on the bench: 0.1.0 is the first release, and 1.0 is not out.
+> Spline is released: 1.0.0 is on npm.
 
 Install `@spline-ts/ember` and `@spline-ts/core`. Add the other packages when you need them:
 

@@ -4,8 +4,7 @@ Flowcharts, node editors and relational charts for Ember, on the Glimmer rendere
 `@xyflow/system`, the engine of React Flow, where a node has no event listener until it needs
 one.
 
-Spline is on the bench of the [Ember Workbench](https://ember-workbench.dev/). It is not
-released yet.
+Spline is part of the [Ember Workbench](https://ember-workbench.dev/). Version 1.0.0 is on npm.
 
 ## Packages
 
