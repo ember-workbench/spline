@@ -15,7 +15,7 @@
     <title>Spline social card</title>
     <link
       rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@500;700;800&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600&display=swap"
     />
     <style>
       * {
@@ -28,21 +28,11 @@
         height: 630px;
         overflow: hidden;
         padding: 72px 80px;
-        background:
-          radial-gradient(40rem 26rem at 80% 70%, rgb(219 39 119 / 0.38), transparent 70%), #12060d;
-        color: #fdf2f8;
+        background: #0b0b14;
+        color: #f8fafc;
         font-family: Inter, system-ui, sans-serif;
         display: flex;
         flex-direction: column;
-      }
-      body::before {
-        content: '';
-        position: absolute;
-        inset: 0;
-        background-image: radial-gradient(rgb(244 114 182 / 0.3) 1px, transparent 1.5px);
-        background-size: 22px 22px;
-        -webkit-mask-image: radial-gradient(ellipse at 70% 50%, #000 25%, transparent 75%);
-        mask-image: radial-gradient(ellipse at 70% 50%, #000 25%, transparent 75%);
       }
       .brand,
       h1,
@@ -54,7 +44,7 @@
         align-items: center;
         gap: 18px;
         font-size: 34px;
-        font-weight: 700;
+        font-weight: 600;
       }
       .badge {
         margin-left: 8px;
@@ -68,15 +58,9 @@
       h1 {
         margin-top: 56px;
         font-size: 70px;
-        font-weight: 800;
+        font-weight: 600;
         line-height: 1.05;
         letter-spacing: -0.03em;
-      }
-      .gradient {
-        background: linear-gradient(90deg, #f472b6, #f9a8d4);
-        -webkit-background-clip: text;
-        background-clip: text;
-        color: transparent;
       }
       .chips {
         margin-top: auto;
@@ -90,7 +74,7 @@
         border: 1px solid rgb(255 255 255 / 0.18);
         border-radius: 999px;
         background: rgb(255 255 255 / 0.04);
-        color: #f5c6de;
+        color: #cbd5e1;
         font-size: 22px;
         font-weight: 500;
       }
@@ -103,21 +87,19 @@
         fill: none;
         stroke: #f472b6;
         stroke-width: 3;
-        filter: url(#glow);
       }
       .node {
         fill: rgb(255 255 255 / 0.06);
-        stroke: rgb(244 114 182 / 0.7);
+        stroke: rgb(255 255 255 / 0.24);
         stroke-width: 1.5;
       }
       .label {
-        fill: #fdf2f8;
+        fill: #f8fafc;
         font-size: 18px;
         font-weight: 600;
       }
       .port {
         fill: #f472b6;
-        filter: url(#glow);
       }
     </style>
   </head>
@@ -127,21 +109,12 @@
         >On the bench</span
       >
     </div>
-    <h1>Flowcharts and<br />node editors<br /><span class="gradient">for Ember.</span></h1>
+    <h1>Draw flowcharts<br />and node editors<br />in Ember.</h1>
     <div class="chips">
       <span>Node editor</span><span>Layout</span><span>WebGL</span><span>Charts</span
       ><span>Touch</span><span>No listener</span>
     </div>
     <svg width="440" height="360" viewBox="0 0 440 360" aria-hidden="true">
-      <defs>
-        <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
-          <feGaussianBlur stdDeviation="4" result="b" />
-          <feMerge>
-            <feMergeNode in="b" />
-            <feMergeNode in="SourceGraphic" />
-          </feMerge>
-        </filter>
-      </defs>
       <path class="edge" d="M140 60 C 200 60, 200 170, 260 170" />
       <path class="edge" d="M140 290 C 200 290, 200 190, 260 190" />
       <path class="edge" d="M400 180 C 420 180, 420 180, 430 180" />

@@ -5,9 +5,6 @@ const ACRONYMS: Record<string, string> = {
   webgl: 'WebGL',
 }
 
-/** Short words that stay in lower case after the first word. */
-const MINOR = new Set(['and', 'of', 'the', 'to', 'a'])
-
 /** Names with a spelling of their own. */
 const NAMES: Record<string, string> = {
   'co-edit': 'Co-Edit',
@@ -17,8 +14,8 @@ const NAMES: Record<string, string> = {
 }
 
 /**
- * A page or section's name in the sidebar, in title case: `store-feed` → "Store Feed",
- * `crdt-engines` → "CRDT Engines". A section's `index` page is its "Overview".
+ * A page or section's name in the sidebar, in sentence case (BRAND.md, section 12): `store-feed` →
+ * "Store feed", `crdt-engines` → "CRDT engines". A section's `index` page is its "Overview".
  */
 export function title(name: string): string {
   const bare = name.replace(/\.(g[jt]s\.)?md$/, '')
@@ -27,10 +24,6 @@ export function title(name: string): string {
   return bare
     .split('-')
     .filter(Boolean)
-    .map((word, i) =>
-      i > 0 && MINOR.has(word)
-        ? word
-        : (ACRONYMS[word] ?? word.charAt(0).toUpperCase() + word.slice(1)),
-    )
+    .map((word, i) => ACRONYMS[word] ?? (i ? word : word.charAt(0).toUpperCase() + word.slice(1)))
     .join(' ')
 }

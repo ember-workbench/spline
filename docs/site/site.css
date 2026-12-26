@@ -8,8 +8,8 @@
  * of the site (site-base) are below the layer of Joinery, so a component keeps its own look. The
  * classes of the site have no layer, as the CSS of an app, so they win.
  *
- * Motion (decision 11): the edge flow of the hero, the fly-to scroll and the glow of a demo that
- * a link brings into the view. `prefers-reduced-motion: reduce` stops all of it.
+ * Motion: the edge flow of the hero, the fly-to scroll and the ring of a demo that a link brings
+ * into the view. `prefers-reduced-motion: reduce` stops all of it.
  */
 @layer site-base, joinery;
 
@@ -25,13 +25,12 @@
   --magenta-deep: #be185d;
   --site-accent: var(--magenta-deep);
   /* The hero and the code blocks are dark in the two schemes, as an editor is. */
-  --site-ink: #12060d;
-  --site-ink-text: #fdf2f8;
-  --site-ink-muted: #f5c6de;
+  --site-ink: #0b0b14;
+  --site-ink-text: #f8fafc;
+  --site-ink-muted: #cbd5e1;
   --site-ink-accent: #f472b6;
   --site-code: #1a0b14;
   --site-code-text: #fce7f3;
-  --site-glow: #db2777;
   --space-gutter: clamp(1rem, 4vw, 2rem);
   --space-section: clamp(4rem, 9vw, 7rem);
   --space-block: 2.5rem;
@@ -42,8 +41,6 @@
 
 :root.dark {
   --site-accent: var(--magenta-bright);
-  --site-ink: #0d0509;
-  --site-glow: #f472b6;
   color-scheme: dark;
 }
 
@@ -83,6 +80,17 @@
   h3 {
     color: var(--foreground);
     text-wrap: balance;
+  }
+
+  /* 600 is the heaviest weight of the family (BRAND.md, section 12). */
+  h1,
+  h2,
+  h3,
+  h4,
+  strong,
+  b,
+  th {
+    font-weight: 600;
   }
 
   code,
@@ -135,10 +143,8 @@
 .eyebrow {
   margin: 0 0 0.5rem;
   color: var(--site-accent);
-  font-size: 0.8rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  font-size: 0.95rem;
+  font-weight: 500;
 }
 
 .sr-only {
@@ -176,7 +182,7 @@
   align-items: center;
   gap: 0.5rem;
   color: var(--foreground);
-  font-weight: 700;
+  font-weight: 600;
   text-decoration: none;
 }
 
@@ -222,41 +228,18 @@
   display: block;
 }
 
-/* ---- hero: dark in the two schemes, with glowing edges and a dot grid (decision 9) --------- */
+/* ---- hero: the dark band of the family, with the edges of a flow behind the copy ------------ */
 /* The copy is on the dark band, so it takes the dark tokens of Joinery (`.dark` on it). */
 
 .hero-band {
   position: relative;
   isolation: isolate;
   overflow: hidden;
-  background:
-    radial-gradient(
-      50rem 32rem at 75% 80%,
-      color-mix(in oklab, var(--site-glow) 28%, transparent),
-      transparent 70%
-    ),
-    radial-gradient(
-      30rem 20rem at 10% 0%,
-      color-mix(in oklab, var(--site-glow) 16%, transparent),
-      transparent 70%
-    ),
-    var(--site-ink);
+  background: var(--site-ink);
   color: var(--site-ink-text);
 }
 
-/* The dot grid of a flow pane. It fades to the edges of the band. */
-.hero-band::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -2;
-  background-image: radial-gradient(rgb(244 114 182 / 0.28) 1px, transparent 1.5px);
-  background-size: 22px 22px;
-  -webkit-mask-image: radial-gradient(ellipse at 50% 35%, #000 30%, transparent 80%);
-  mask-image: radial-gradient(ellipse at 50% 35%, #000 30%, transparent 80%);
-}
-
-/* The glowing edges: an SVG of bezier edges between small nodes, behind the copy. */
+/* The signature detail of Spline (BRAND.md, section 13): curved edges with ports, between nodes. */
 .hero-edges {
   position: absolute;
   inset: 0;
@@ -266,13 +249,19 @@
   pointer-events: none;
 }
 
+/* On a phone, the top edge is above the eyebrow. */
+@media (max-width: 639px) {
+  .hero-edges {
+    inset-block-start: -1.75rem;
+  }
+}
+
 .hero-edges .edge {
   fill: none;
   stroke: var(--magenta-bright);
   stroke-width: 1.5;
   stroke-linecap: round;
-  opacity: 0.55;
-  filter: url(#hero-glow);
+  opacity: 0.6;
 }
 
 .hero-edges .edge-flow {
@@ -285,14 +274,13 @@
 }
 
 .hero-edges .node {
-  fill: rgb(244 114 182 / 0.08);
-  stroke: rgb(244 114 182 / 0.55);
+  fill: #14141f;
+  stroke: rgb(255 255 255 / 0.18);
   stroke-width: 1;
 }
 
 .hero-edges .port {
   fill: var(--magenta-bright);
-  filter: url(#hero-glow);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -303,21 +291,11 @@
   .hero-edges .edge-flow.slow {
     animation-duration: 2.6s;
   }
-
-  .hero-edges .port {
-    animation: port-pulse 3s ease-in-out infinite;
-  }
 }
 
 @keyframes edge-flow {
   to {
     stroke-dashoffset: -24;
-  }
-}
-
-@keyframes port-pulse {
-  50% {
-    opacity: 0.45;
   }
 }
 
@@ -337,6 +315,12 @@
   color: var(--site-ink-text);
 }
 
+/* The first button has the colour of the tool. */
+.hero .hero-copy {
+  --primary: var(--magenta-deep);
+  --primary-foreground: #fff;
+}
+
 .hero-copy .eyebrow {
   display: flex;
   flex-wrap: wrap;
@@ -350,16 +334,9 @@
   margin: 0 0 1.25rem;
   color: var(--site-ink-text);
   font-size: clamp(2.4rem, 6vw, 4rem);
-  font-weight: 800;
+  font-weight: 600;
   line-height: 1.05;
-  letter-spacing: -0.035em;
-}
-
-.accent-text {
-  background: linear-gradient(90deg, #f472b6, #f9a8d4);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
+  letter-spacing: -0.03em;
 }
 
 .hero-sub {
@@ -392,14 +369,14 @@
 }
 
 .install .prompt {
-  color: #d58fb3;
+  color: #94a3b8;
   user-select: none;
 }
 
 .hero-copy .install code {
   padding: 0;
   background: none;
-  color: var(--site-code-text);
+  color: var(--site-ink-text);
   font-size: inherit;
   /* Break between the package names, not in a name. */
   overflow-wrap: normal;
@@ -456,9 +433,7 @@
 .hero .demo-box {
   aspect-ratio: 3 / 4;
   border-color: rgb(255 255 255 / 0.16);
-  box-shadow:
-    0 30px 90px -20px color-mix(in oklab, var(--site-glow) 60%, transparent),
-    0 0 0 1px rgb(255 255 255 / 0.04);
+  box-shadow: 0 24px 60px -24px rgb(0 0 0 / 0.7);
 }
 
 @media (min-width: 640px) {
@@ -504,7 +479,7 @@ main > section {
 main > section > h2 {
   margin: 0 0 1rem;
   font-size: clamp(1.75rem, 3.5vw, 2.25rem);
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.15;
 }
@@ -562,7 +537,7 @@ h2:hover > .section-link,
 .demo-card h3 {
   margin: 0 0 0.25rem;
   font-size: 1.2rem;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: -0.01em;
 }
 
@@ -575,15 +550,15 @@ h2:hover > .section-link,
   margin-bottom: 1rem;
 }
 
-/* A link to a demo (the jump list) brings it into the view, and the demo glows for a moment. */
+/* A link to a demo (the jump list) brings it into the view, and a ring shows on the demo for a moment. */
 @media (prefers-reduced-motion: no-preference) {
   .demo-card:target .demo-box,
   .demo-card.fly-to .demo-box {
-    animation: fly-to-glow 1.4s ease-out;
+    animation: fly-to-ring 1.4s ease-out;
   }
 }
 
-@keyframes fly-to-glow {
+@keyframes fly-to-ring {
   from {
     box-shadow: 0 0 0 4px color-mix(in oklab, var(--magenta) 60%, transparent);
   }
@@ -638,7 +613,7 @@ h2:hover > .section-link,
 
 .steps li::marker {
   color: var(--site-accent);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .label-above {
@@ -717,4 +692,79 @@ pre .t {
 .wb-footer {
   /* The shared Ember Workbench footer (workbench-footer.css) with the Spline accent. */
   --wb-accent: var(--site-accent);
+}
+
+/* A wood grain under the hero, the same on each Workbench site. It is drawn by an SVG filter:
+   long, thin noise, cut into bands. */
+.hero-band > .wood {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: url("data:image/svg+xml;utf8,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20width%3D'1600'%20height%3D'900'%20viewBox%3D'0%200%201600%20900'%20preserveAspectRatio%3D'none'%3E%3Cfilter%20id%3D'g'%20x%3D'0'%20y%3D'0'%20width%3D'100%25'%20height%3D'100%25'%3E%3CfeTurbulence%20type%3D'fractalNoise'%20baseFrequency%3D'0.0006%200.009'%20numOctaves%3D'2'%20seed%3D'11'%2F%3E%3CfeColorMatrix%20type%3D'matrix'%20values%3D'0%200%200%200%201%20%200%200%200%200%200.83%20%200%200%200%200%200.64%20%201%200%200%200%200'%2F%3E%3CfeComponentTransfer%3E%3CfeFuncA%20type%3D'table'%20tableValues%3D'0%200.35%201%200.35%200%200%200%200.35%201%200.35%200%200%200%200.35%201%200.35%200%200%200%200.35%201%200.35%200%200%200%200.35%201%200.35%200%200%200%200.35%201%200.35%200%200%200%200.35%201%200.35%200%200%200%200.35%201%200.35%200%200%200%200.35%201%200.35%200%200%200%200.35%201%200.35%200%200%200%200.35%201%200.35%200%200%200%200.35%201%200.35%200%200'%2F%3E%3C%2FfeComponentTransfer%3E%3C%2Ffilter%3E%3Crect%20width%3D'1600'%20height%3D'900'%20filter%3D'url(%23g)'%20opacity%3D'1'%2F%3E%3C%2Fsvg%3E")
+    center / cover no-repeat;
+  opacity: 0.12;
+}
+
+/* The bar is dark in both themes, so it is one piece with the hero. It is the bar of the
+   skillsaw site: the same colour, line, height and type on each Workbench site. */
+body .site-nav {
+  background: #0b0b14;
+  border-bottom: 1px solid rgb(255 255 255 / 0.12);
+  box-shadow: none;
+  color-scheme: dark;
+}
+
+body .site-nav > .container {
+  min-height: 56px;
+  padding-block: 0;
+}
+
+body .site-nav ul,
+body .site-nav li {
+  margin-block: 0;
+  padding-block: 0;
+}
+
+body .site-nav a,
+body .site-nav a:visited {
+  color: #cbd5e1 !important;
+  font-size: 15px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+body .site-nav a:hover,
+body .site-nav .brand a,
+body .site-nav a.brand,
+body .site-nav .brand-link,
+body .site-nav .brand-link strong {
+  color: #f8fafc !important;
+}
+
+body .site-nav a.brand,
+body .site-nav .brand a,
+body .site-nav .brand-link {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+body .site-nav button,
+body .site-nav [role='button'] {
+  color: #f8fafc;
+  background: rgb(255 255 255 / 0.08);
+  border-color: rgb(255 255 255 / 0.12);
+}
+
+body .site-nav :focus-visible {
+  outline-color: #f8fafc;
+}
+
+@media (max-width: 575px) {
+  body .site-nav a,
+  body .site-nav a:visited {
+    font-size: 14px;
+  }
 }
