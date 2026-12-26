@@ -1,720 +1,139 @@
-/*
- * The rules of the Spline site: its layout, type and brand. It is the layout of the other
- * Workbench sites (Dovetail, Lattice), with the magenta accent of Spline (decision 10). Each
- * component on the page (button, card, badge) gets its look from the CSS of Joinery, as in an
- * app: joinery/tokens.css and joinery/joinery.css, which `pnpm site:css` copies in.
- *
- * This sheet loads before the CSS of Joinery, to put the layers in order. The element defaults
- * of the site (site-base) are below the layer of Joinery, so a component keeps its own look. The
- * classes of the site have no layer, as the CSS of an app, so they win.
- *
- * Motion (decision 11): the edge flow of the hero, the fly-to scroll and the glow of a demo that
- * a link brings into the view. `prefers-reduced-motion: reduce` stops all of it.
- */
-@layer site-base, joinery;
-
-/* ---- tokens -------------------------------------------------------------------------------- */
-
-:root {
-  --font-sans:
-    Inter, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
-  /* The magenta of Spline. The deep tone is AA on white for text. */
-  --magenta: #db2777;
-  --magenta-bright: #f472b6;
-  --magenta-deep: #be185d;
-  --site-accent: var(--magenta-deep);
-  /* The hero and the code blocks are dark in the two schemes, as an editor is. */
-  --site-ink: #12060d;
-  --site-ink-text: #fdf2f8;
-  --site-ink-muted: #f5c6de;
-  --site-ink-accent: #f472b6;
-  --site-code: #1a0b14;
-  --site-code-text: #fce7f3;
-  --site-glow: #db2777;
-  --space-gutter: clamp(1rem, 4vw, 2rem);
-  --space-section: clamp(4rem, 9vw, 7rem);
-  --space-block: 2.5rem;
-  --space-gap: 1.5rem;
-  --measure: 42rem;
-  color-scheme: light;
-}
-
-:root.dark {
-  --site-accent: var(--magenta-bright);
-  --site-ink: #0d0509;
-  --site-glow: #f472b6;
-  color-scheme: dark;
-}
-
-/* ---- element defaults, below Joinery's layer -------------------------------------------- */
-
-@layer site-base {
-  *,
-  ::before,
-  ::after {
-    box-sizing: border-box;
-  }
-
-  html {
-    scroll-padding-top: 5rem;
-    -webkit-text-size-adjust: 100%;
-  }
-
-  body {
-    margin: 0;
-    background: var(--background);
-    color: var(--foreground);
-    font: 400 1rem/1.65 var(--font-sans);
-    -webkit-font-smoothing: antialiased;
-  }
-
-  a {
-    color: var(--site-accent);
-    text-underline-offset: 0.2em;
-  }
-
-  img {
-    max-width: 100%;
-  }
-
-  h1,
-  h2,
-  h3 {
-    color: var(--foreground);
-    text-wrap: balance;
-  }
-
-  code,
-  pre {
-    font-family: var(--font-mono);
-  }
-
-  /* In the foreground colour, also in muted text: muted on muted is not AA. */
-  :not(pre) > code {
-    padding: 0.1em 0.35em;
-    color: var(--foreground);
-    border-radius: calc(var(--radius) * 0.6);
-    background: var(--muted);
-    font-size: 0.88em;
-    overflow-wrap: anywhere;
-  }
-}
-
-/* The fly-to scroll: a link to a section glides there. Only when motion is on. */
-@media (prefers-reduced-motion: no-preference) {
-  html {
-    scroll-behavior: smooth;
-  }
-}
-
-/* ---- layout ----------------------------------------------------------------------------- */
-
-.container {
-  width: 100%;
-  max-width: calc(1200px + 2 * var(--space-gutter));
-  margin-inline: auto;
-  padding-inline: var(--space-gutter);
-}
-
+/* Spline: the live demos and the code of this page. The look of the page is workbench-landing.css. */
 .skip-link {
   position: absolute;
-  inset-inline-start: -999px;
-  inset-block-start: 0.75rem;
-  z-index: 20;
-  padding: 0.5rem 1rem;
-  border-radius: var(--radius);
-  background: var(--background);
-  color: var(--foreground);
+  left: -999px;
 }
-
 .skip-link:focus {
-  inset-inline-start: 0.75rem;
+  left: 16px;
+  top: 12px;
+  z-index: 50;
+  padding: 10px 14px;
+  border-radius: 9px;
+  background: #ededee;
+  color: #1b1c1e;
 }
-
-.eyebrow {
-  margin: 0 0 0.5rem;
-  color: var(--site-accent);
-  font-size: 0.8rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+.wb-page .top h1 {
+  font-size: clamp(38px, 4.6cqw, 66px);
 }
-
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
+.wb-page main a {
+  color: #fff;
+  text-decoration: underline;
+  text-decoration-color: rgb(255 255 255 / 0.4);
+  text-underline-offset: 3px;
 }
-
-/* ---- nav -------------------------------------------------------------------------------- */
-
-.site-nav {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  border-bottom: 1px solid var(--border);
-  background: color-mix(in oklab, var(--background) 85%, transparent);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
+.wb-page main a:hover {
+  text-decoration-color: #fff;
 }
-
-.site-nav > .container {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  min-height: 3.5rem;
+.wb-page main p {
+  color: #b5b7bc;
 }
-
-.brand {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 0.5rem;
-  color: var(--foreground);
-  font-weight: 700;
+.wb-page #install > p:not(.sub) {
+  max-width: 44em;
+  padding-top: 20px;
+}
+.wb-page #install > h3 {
+  padding-top: 40px;
+}
+.wb-page .section-link {
+  margin-left: 10px;
+  color: #a0a3a9;
+  font-weight: 400;
   text-decoration: none;
+  opacity: 0;
 }
-
-.site-nav ul {
-  display: flex;
-  align-items: center;
-  gap: clamp(0.7rem, 2vw, 1.25rem);
-  margin: 0;
-  padding: 0;
-  list-style: none;
+.wb-page h2:hover > .section-link,
+.wb-page .section-link:focus-visible {
+  opacity: 1;
 }
-
-.site-nav ul a {
-  color: var(--muted-foreground);
-  font-size: 0.925rem;
-  font-weight: 500;
-  text-decoration: none;
-}
-
-.site-nav ul a:hover {
-  color: var(--foreground);
-}
-
-@media (max-width: 1099px) {
-  .site-nav .roomy-only {
-    display: none;
+@media (hover: none) {
+  .wb-page .section-link {
+    opacity: 0.6;
   }
 }
-
-@media (max-width: 639px) {
-  .site-nav .wide-only {
-    display: none;
-  }
-}
-
-/* The light and dark toggle shows the icon of the other scheme. */
-.mode-toggle .when-dark,
-.dark .mode-toggle .when-light {
-  display: none;
-}
-
-.dark .mode-toggle .when-dark {
-  display: block;
-}
-
-/* ---- hero: dark in the two schemes, with glowing edges and a dot grid (decision 9) --------- */
-/* The copy is on the dark band, so it takes the dark tokens of Joinery (`.dark` on it). */
-
-.hero-band {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  background:
-    radial-gradient(
-      50rem 32rem at 75% 80%,
-      color-mix(in oklab, var(--site-glow) 28%, transparent),
-      transparent 70%
-    ),
-    radial-gradient(
-      30rem 20rem at 10% 0%,
-      color-mix(in oklab, var(--site-glow) 16%, transparent),
-      transparent 70%
-    ),
-    var(--site-ink);
-  color: var(--site-ink-text);
-}
-
-/* The dot grid of a flow pane. It fades to the edges of the band. */
-.hero-band::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -2;
-  background-image: radial-gradient(rgb(244 114 182 / 0.28) 1px, transparent 1.5px);
-  background-size: 22px 22px;
-  -webkit-mask-image: radial-gradient(ellipse at 50% 35%, #000 30%, transparent 80%);
-  mask-image: radial-gradient(ellipse at 50% 35%, #000 30%, transparent 80%);
-}
-
-/* The glowing edges: an SVG of bezier edges between small nodes, behind the copy. */
-.hero-edges {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  width: 100%;
-  height: 100%;
-  pointer-events: none;
-}
-
-.hero-edges .edge {
-  fill: none;
-  stroke: var(--magenta-bright);
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  opacity: 0.55;
-  filter: url(#hero-glow);
-}
-
-.hero-edges .edge-flow {
-  fill: none;
-  stroke: #fdf2f8;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-dasharray: 6 18;
-  opacity: 0.7;
-}
-
-.hero-edges .node {
-  fill: rgb(244 114 182 / 0.08);
-  stroke: rgb(244 114 182 / 0.55);
-  stroke-width: 1;
-}
-
-.hero-edges .port {
-  fill: var(--magenta-bright);
-  filter: url(#hero-glow);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .hero-edges .edge-flow {
-    animation: edge-flow 1.6s linear infinite;
-  }
-
-  .hero-edges .edge-flow.slow {
-    animation-duration: 2.6s;
-  }
-
-  .hero-edges .port {
-    animation: port-pulse 3s ease-in-out infinite;
-  }
-}
-
-@keyframes edge-flow {
-  to {
-    stroke-dashoffset: -24;
-  }
-}
-
-@keyframes port-pulse {
-  50% {
-    opacity: 0.45;
-  }
-}
-
-.hero {
+.wb-page .demos {
   display: grid;
-  gap: clamp(2rem, 4vw, 3rem);
-  padding-block: clamp(3rem, 7vw, 5rem) clamp(3rem, 6vw, 4.5rem);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 56px 32px;
+  padding-top: 44px;
 }
-
-.hero > *,
-.hero-copy > * {
-  min-width: 0;
-}
-
-.hero-copy {
-  background: transparent;
-  color: var(--site-ink-text);
-}
-
-.hero-copy .eyebrow {
+.wb-page .demo-card {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.6rem;
-  color: var(--site-ink-accent);
+  flex-direction: column;
+  scroll-margin-top: 84px;
 }
-
-.hero h1 {
-  max-width: 48rem;
-  margin: 0 0 1.25rem;
-  color: var(--site-ink-text);
-  font-size: clamp(2.4rem, 6vw, 4rem);
-  font-weight: 800;
-  line-height: 1.05;
-  letter-spacing: -0.035em;
+.wb-page .demo-card > p:first-of-type {
+  padding: 4px 0 18px;
+  font-size: 15.5px;
 }
-
-.accent-text {
-  background: linear-gradient(90deg, #f472b6, #f9a8d4);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
-.hero-sub {
-  max-width: 40rem;
-  margin: 0 0 2rem;
-  color: var(--site-ink-muted);
-  font-size: 1.125rem;
-}
-
-.hero-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem;
-  margin-bottom: 1.5rem;
-}
-
-.install {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  width: fit-content;
-  max-width: 100%;
-  margin: 0;
-  padding: 0.6rem 1.25rem;
-  border: 1px solid rgb(255 255 255 / 0.14);
-  border-radius: 1.4rem;
-  background: rgb(255 255 255 / 0.05);
-  font-family: var(--font-mono);
-  font-size: 0.85rem;
-}
-
-.install .prompt {
-  color: #d58fb3;
-  user-select: none;
-}
-
-.hero-copy .install code {
-  padding: 0;
-  background: none;
-  color: var(--site-code-text);
-  font-size: inherit;
-  /* Break between the package names, not in a name. */
-  overflow-wrap: normal;
-}
-
-@media (min-width: 1000px) {
-  .hero-top {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 2rem;
-    align-items: end;
-  }
-
-  .hero-top .hero-sub,
-  .hero-top .hero-actions {
-    margin-bottom: 0;
-  }
-}
-
-.hero-side {
-  display: grid;
-  gap: 1rem;
-  justify-items: start;
-}
-
-/* ---- the demo frames: an iframe of the demo page (`demo/#/demo/<id>`) ---------------------- */
-/* Each frame has a fixed aspect ratio, so the page does not move when a demo loads. */
-
-.demo-box {
-  position: relative;
+.wb-page .demo-box {
+  height: 440px;
+  margin-top: auto;
   overflow: hidden;
-  aspect-ratio: 4 / 5;
-  border: 1px solid var(--border);
-  border-radius: calc(var(--radius) * 2);
-  background: var(--background);
+  border-radius: 14px;
+  background: #232427;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.11);
 }
-
-.demo-box iframe {
-  position: absolute;
-  inset: 0;
+.wb-page .demo-box iframe {
   display: block;
   width: 100%;
   height: 100%;
   border: 0;
 }
-
-@media (min-width: 640px) {
-  .demo-box {
-    aspect-ratio: 4 / 3;
-  }
+.wb-page .demo-caption {
+  padding-top: 12px;
+  font-size: 14.5px;
 }
-
-/* The hero editor is wide: it has the palette, the toolbar and the minimap. */
-.hero .demo-box {
-  aspect-ratio: 3 / 4;
-  border-color: rgb(255 255 255 / 0.16);
-  box-shadow:
-    0 30px 90px -20px color-mix(in oklab, var(--site-glow) 60%, transparent),
-    0 0 0 1px rgb(255 255 255 / 0.04);
-}
-
-@media (min-width: 640px) {
-  .hero .demo-box {
-    aspect-ratio: 4 / 3;
-  }
-}
-
-@media (min-width: 1000px) {
-  .hero .demo-box {
-    aspect-ratio: 16 / 9;
-  }
-}
-
-.demo-caption {
-  margin: 0.75rem 0 0;
-  color: var(--muted-foreground);
-  font-size: 0.875rem;
-}
-
-.hero .demo-caption {
-  color: var(--site-ink-muted);
-}
-
-.demo-caption a {
-  white-space: nowrap;
-}
-
-.hero .demo-caption a {
-  color: var(--site-ink-accent);
-}
-
-/* ---- sections ----------------------------------------------------------------------------- */
-
-main {
-  padding-bottom: var(--space-section);
-}
-
-main > section {
-  padding-top: var(--space-section);
-}
-
-main > section > h2 {
-  margin: 0 0 1rem;
-  font-size: clamp(1.75rem, 3.5vw, 2.25rem);
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  line-height: 1.15;
-}
-
-main > section > h2 + p {
-  margin-bottom: var(--space-block);
-  color: var(--muted-foreground);
-  font-size: 1.0625rem;
-}
-
-main > section p {
-  max-width: var(--measure);
-}
-
-/* The "#" link of a section heading, to share it. It shows on hover or focus. */
-.section-link {
-  margin-inline-start: 0.4rem;
-  color: var(--muted-foreground);
-  font-weight: 400;
-  text-decoration: none;
-  opacity: 0;
-  transition: opacity 0.15s;
-}
-
-h2:hover > .section-link,
-.section-link:focus-visible {
-  opacity: 1;
-}
-
-@media (hover: none) {
-  .section-link {
-    opacity: 0.6;
-  }
-}
-
-/* ---- the gallery: a grid of demos ------------------------------------------------------- */
-
-.demos {
+.wb-page .pair {
   display: grid;
-  gap: var(--space-block) var(--space-gap);
-}
-
-@media (min-width: 1000px) {
-  .demos {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-.demo-card {
-  min-width: 0;
-  margin: 0;
-  border-radius: calc(var(--radius) * 2);
-}
-
-.demo-card h3 {
-  margin: 0 0 0.25rem;
-  font-size: 1.2rem;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-}
-
-.demo-card > p {
-  margin: 0 0 0.75rem;
-  color: var(--muted-foreground);
-}
-
-.demo-card .chips {
-  margin-bottom: 1rem;
-}
-
-/* A link to a demo (the jump list) brings it into the view, and the demo glows for a moment. */
-@media (prefers-reduced-motion: no-preference) {
-  .demo-card:target .demo-box,
-  .demo-card.fly-to .demo-box {
-    animation: fly-to-glow 1.4s ease-out;
-  }
-}
-
-@keyframes fly-to-glow {
-  from {
-    box-shadow: 0 0 0 4px color-mix(in oklab, var(--magenta) 60%, transparent);
-  }
-
-  to {
-    box-shadow: 0 0 0 0 transparent;
-  }
-}
-
-.chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.jump {
-  margin: 0 0 var(--space-block);
-}
-
-.jump a {
-  text-decoration: none;
-}
-
-/* ---- the explainer and the packages map: text and a demo side by side ---------------------- */
-
-.pair {
-  display: grid;
-  gap: var(--space-gap);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 32px;
   align-items: start;
+  padding-top: 40px;
 }
-
-.pair > * {
-  min-width: 0;
-  margin: 0;
+.wb-page .steps li {
+  padding: 13px 0;
+  border-top: 1px solid rgb(255 255 255 / 0.1);
+  color: #b5b7bc;
 }
-
-@media (min-width: 1000px) {
-  .pair {
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-  }
+.wb-page .steps + p {
+  padding-top: 14px;
 }
-
-.steps {
-  display: grid;
-  gap: 0.75rem;
-  margin: 0 0 var(--space-gap);
-  padding-inline-start: 1.25rem;
-}
-
-.steps li::marker {
-  color: var(--site-accent);
-  font-weight: 700;
-}
-
-.label-above {
-  margin: 0 0 0.5rem;
-  color: var(--muted-foreground);
-  font-size: 0.85rem;
+.wb-page .label-above {
+  padding-bottom: 10px;
+  color: #ededee !important;
   font-weight: 600;
 }
-
-/* ---- features: a grid of Joinery Cards ----------------------------------------------------- */
-
-.features {
-  display: grid;
-  gap: var(--space-gap);
-  margin-top: var(--space-block);
-}
-
-@media (min-width: 640px) {
-  .features {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (min-width: 1024px) {
-  .features.four {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-
-.features p {
-  margin: 0;
-}
-
-/* ---- code blocks: one dark surface in the two schemes ------------------------------------ */
-
-pre {
-  margin: 0 0 var(--space-gap);
-  padding: 1.25rem 1.5rem;
+.wb-page main pre {
+  margin-top: 20px;
+  padding: 22px 24px;
   overflow-x: auto;
-  border-radius: calc(var(--radius) * 1.4);
-  background: var(--site-code);
-  color: var(--site-code-text);
-  font-size: clamp(0.75rem, 0.65rem + 0.35vw, 0.875rem);
-  line-height: 1.65;
-  tab-size: 2;
+  border-radius: 14px;
+  background: #232427;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.1);
+  font-size: 13px;
+  line-height: 1.72;
 }
-
-pre > code {
-  display: block;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+.wb-page .pair pre {
+  margin-top: 0;
 }
-
-pre .k {
-  color: #ff9cc8;
+.wb-page pre .k {
+  color: var(--hk);
 }
-
-pre .s {
-  color: #b8e0ff;
+.wb-page pre .s {
+  color: var(--hs);
 }
-
-pre .c {
-  color: #c9a9bb;
+.wb-page pre .t {
+  color: var(--hf);
 }
-
-pre .t {
-  color: #ffd08a;
+.wb-page pre .c {
+  color: var(--hc);
 }
-
-.dark pre {
-  border: 1px solid rgb(255 255 255 / 0.08);
+.wb-page main > section:last-child {
+  padding-bottom: 112px;
 }
-
-/* ---- footer ------------------------------------------------------------------------------- */
-
-.wb-footer {
-  /* The shared Ember Workbench footer (workbench-footer.css) with the Spline accent. */
-  --wb-accent: var(--site-accent);
+@container (max-width: 860px) {
+  .wb-page .demos,
+  .wb-page .pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

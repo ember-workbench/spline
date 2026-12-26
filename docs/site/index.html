@@ -34,35 +34,18 @@
       content="Spline: flowcharts and node editors for Ember. A small workflow of nodes and glowing edges."
     />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="theme-color" content="#12060d" />
-    <!-- The remembered light or dark choice, else the system setting, before the page draws. -->
-    <script>
-      try {
-        const saved = localStorage.getItem('spline-site-scheme')
-        const dark = saved
-          ? saved === 'dark'
-          : window.matchMedia('(prefers-color-scheme: dark)').matches
-        document.documentElement.classList.toggle('dark', dark)
-      } catch {
-        if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
-          document.documentElement.classList.add('dark')
-        }
-      }
-    </script>
+    <meta name="theme-color" content="#1b1c1e" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <!-- The font loads after the first paint; the system font shows until then. -->
     <link
       rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400..500&family=Mona+Sans:wght@400..700&display=swap"
       media="print"
       onload="this.media = 'all'"
     />
-    <!-- site.css first: it puts its layer below the layer of Joinery. -->
+    <link rel="stylesheet" href="workbench-landing.css" />
     <link rel="stylesheet" href="site.css" />
-    <!-- The CSS of Joinery, as an app imports it (`pnpm site:css` copies it in). -->
-    <link rel="stylesheet" href="joinery/tokens.css" />
-    <link rel="stylesheet" href="joinery/joinery.css" />
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
     <link rel="alternate" type="text/plain" href="llms.txt" title="llms.txt" />
     <link rel="stylesheet" href="workbench-footer.css" />
@@ -70,548 +53,735 @@
   </head>
   <body>
     <a class="skip-link" href="#main">Skip to content</a>
-    <nav class="site-nav" aria-label="Site">
-      <div class="container">
-        <a href="./" class="brand"
-          ><img src="logo.svg" alt="" width="28" height="28" /><span>Spline</span></a
-        >
-        <ul>
-          <li class="wide-only roomy-only"><a href="#gallery">Gallery</a></li>
-          <li class="wide-only roomy-only"><a href="#family">Family</a></li>
-          <li class="wide-only roomy-only"><a href="#no-listener">No listener</a></li>
-          <li class="wide-only roomy-only"><a href="#packages">Packages</a></li>
-          <li class="wide-only"><a href="#install">Install</a></li>
-          <li><a href="guide/">Guide</a></li>
-          <li><a href="stories/">Stories</a></li>
-          <li><a href="https://github.com/ember-workbench/spline">GitHub</a></li>
-          <li>
-            <button
-              type="button"
-              class="jn-button group/button jn-button-variant-ghost jn-button-size-icon-sm mode-toggle"
-              data-slot="button"
-              data-variant="ghost"
-              data-size="icon-sm"
-              aria-label="Dark mode"
-              aria-pressed="false"
-              data-site-scheme-toggle
-            >
-              <svg
-                class="when-light"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-              </svg>
-              <svg
-                class="when-dark"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <circle cx="12" cy="12" r="4" />
-                <path
-                  d="M12 2v2M12 20v2m-7.07-17.07 1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"
-                />
-              </svg>
-            </button>
-          </li>
-        </ul>
-      </div>
-    </nav>
+    <!-- workbench-header: written by scripts/workbench-footer/footer.mjs; do not edit -->
+    <!-- prettier-ignore -->
+    <header class="wb-header">
+<div class="wb-bar">
+<a class="wb-home" href="https://ember-workbench.dev/" aria-label="Ember Workbench"><img src="https://ember-workbench.dev/images/logo.svg" alt="" width="26" height="26"><span>Ember Workbench</span></a>
+<a class="wb-tool" href="./"><img src="logo.svg" alt="" width="26" height="26">Spline</a>
+<nav class="wb-nav" aria-label="Site">
+<ul>
+<li><a href="https://ember-workbench.dev/#tools">Tools</a></li>
+<li><a href="guide/">Guide</a></li>
+<li><a href="stories/">Stories</a></li>
+<li><a href="https://github.com/ember-workbench/spline">GitHub</a></li>
+</ul>
+</nav>
+<a class="wb-search" data-workbench-search="header" href="https://ember-workbench.dev/?q=" aria-label="Search this site and the Workbench"><svg viewBox="0 0 22 22" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="9.5" cy="9.5" r="6.5"/><path d="M14.5 14.5 20 20"/></svg><span class="wb-search-label">Search</span><span class="wb-search-key" aria-hidden="true"></span></a>
+<details class="wb-menu">
+<summary>Menu</summary>
+<nav aria-label="Site menu">
+<ul>
+<li><a href="https://ember-workbench.dev/#tools">Tools</a></li>
+<li><a href="guide/">Guide</a></li>
+<li><a href="stories/">Stories</a></li>
+<li><a href="https://github.com/ember-workbench/spline">GitHub</a></li>
+</ul>
+</nav>
+</details>
+</div>
+</header>
+    <!-- /workbench-header -->
 
-    <header class="hero-band">
-      <!-- The glowing edges of the hero: nodes and bezier edges, with a flow on each edge. -->
-      <svg
-        class="hero-edges"
-        viewBox="0 0 1200 800"
-        preserveAspectRatio="xMidYMid slice"
-        aria-hidden="true"
-        focusable="false"
-      >
-        <defs>
-          <!-- In user space: a straight edge has a box of zero height, so a box-relative region hides it. -->
-          <filter
-            id="hero-glow"
-            filterUnits="userSpaceOnUse"
-            x="-100"
-            y="-100"
-            width="1400"
-            height="1000"
-          >
-            <feGaussianBlur stdDeviation="3" result="blur" />
-            <feMerge>
-              <feMergeNode in="blur" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
-        </defs>
-        <rect class="node" x="40" y="8" width="120" height="44" rx="10" />
-        <rect class="node" x="330" y="8" width="120" height="44" rx="10" />
-        <rect class="node" x="760" y="8" width="120" height="44" rx="10" />
-        <rect class="node" x="1040" y="120" width="120" height="44" rx="10" />
-        <rect class="node" x="60" y="620" width="120" height="44" rx="10" />
-        <rect class="node" x="1020" y="660" width="120" height="44" rx="10" />
-        <path class="edge" d="M160 30 C 245 30, 245 30, 330 30" />
-        <path class="edge-flow" d="M160 30 C 245 30, 245 30, 330 30" />
-        <path class="edge" d="M450 30 C 605 30, 605 30, 760 30" />
-        <path class="edge-flow slow" d="M450 30 C 605 30, 605 30, 760 30" />
-        <path class="edge" d="M880 30 C 960 30, 960 142, 1040 142" />
-        <path class="edge-flow" d="M880 30 C 960 30, 960 142, 1040 142" />
-        <path class="edge" d="M180 642 C 600 642, 600 682, 1020 682" />
-        <path class="edge-flow slow" d="M180 642 C 600 642, 600 682, 1020 682" />
-        <path class="edge" d="M100 52 C 100 380, 120 380, 120 620" />
-        <path class="edge-flow slow" d="M100 52 C 100 380, 120 380, 120 620" />
-        <path class="edge" d="M1100 164 C 1100 420, 1080 420, 1080 660" />
-        <path class="edge-flow" d="M1100 164 C 1100 420, 1080 420, 1080 660" />
-        <circle class="port" cx="160" cy="30" r="4" />
-        <circle class="port" cx="330" cy="30" r="4" />
-        <circle class="port" cx="450" cy="30" r="4" />
-        <circle class="port" cx="760" cy="30" r="4" />
-        <circle class="port" cx="880" cy="30" r="4" />
-        <circle class="port" cx="1040" cy="142" r="4" />
-        <circle class="port" cx="180" cy="642" r="4" />
-        <circle class="port" cx="1020" cy="682" r="4" />
-      </svg>
-      <div class="container hero">
-        <div class="hero-copy hero-top dark">
-          <div>
-            <p class="eyebrow">
-              Flowcharts and node editors for Ember
-              <span
-                class="jn-badge group/badge jn-badge-variant-outline"
-                data-slot="badge"
-                data-variant="outline"
-                >On the bench</span
-              >
-            </p>
-            <h1>Draw the flow. <span class="accent-text">Edit it live.</span></h1>
-            <p class="hero-sub">
-              Spline draws node editors, flowcharts, layouts and relational charts with the Glimmer
-              renderer. A static node has no event listener. The listeners come only when a node
-              needs them.
-            </p>
-          </div>
-          <div class="hero-side">
-            <div class="hero-actions">
-              <a
-                href="guide/"
-                class="jn-button group/button jn-button-variant-default jn-button-size-lg"
-                data-slot="button"
-                data-variant="default"
-                data-size="lg"
-                >Read the guide</a
-              >
-              <a
-                href="stories/"
-                class="jn-button group/button jn-button-variant-outline jn-button-size-lg"
-                data-slot="button"
-                data-variant="outline"
-                data-size="lg"
-                >See the stories</a
-              >
-              <a
-                href="https://github.com/ember-workbench/spline"
-                class="jn-button group/button jn-button-variant-ghost jn-button-size-lg"
-                data-slot="button"
-                data-variant="ghost"
-                data-size="lg"
-                ><svg
-                  viewBox="0 0 16 16"
-                  width="16"
-                  height="16"
-                  aria-hidden="true"
-                  focusable="false"
-                >
-                  <path
-                    fill="currentColor"
-                    d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"
-                  /></svg
-                >GitHub</a
-              >
-            </div>
-            <p class="install">
-              <span class="prompt" aria-hidden="true">$</span
-              ><code>pnpm add @spline-ts/ember @spline-ts/core</code>
-            </p>
-            <p class="install">
-              <span class="prompt" aria-hidden="true">$</span
-              ><code>npx @spline-ts/cli add flow</code>
-            </p>
-            <p class="demo-caption">
-              Install the packages, or copy the source in and own it.
-              <a href="guide/getting-started/copy.md">Copy components</a>.
-            </p>
-          </div>
-        </div>
+    <div class="wb-page" style="--a: #db2f80; --at: #eb8db9">
+      <header class="px top" id="top">
+        <h1 class="t1">Draw flowcharts and node editors in Ember</h1>
         <div>
-          <h2 class="sr-only">The live workflow editor</h2>
-          <div class="demo-box">
-            <iframe
-              src="demo/#/demo/workflow"
-              title="The live workflow editor: drag a step from the palette, connect the ports, and run the flow"
-              loading="eager"
-              data-site-demo
-            ></iframe>
-          </div>
-          <p class="demo-caption">
-            This is the live editor. Drag a step from the palette and connect a port to a port of
-            the same type. Then select Run. The Code tab of the frame shows the source.
-            <a href="demo/#/demo/workflow">Open it in full</a>.
+          <p class="s2">
+            A port of the engine of React Flow, for the Glimmer renderer. A node has no event
+            listener until it needs one.
           </p>
+          <div style="display: flex; flex-wrap: wrap; gap: 10px; padding-top: 20px">
+            <a class="b1" href="guide/">Read the guide</a
+            ><a class="b2" href="demo/">Open the live editor</a>
+          </div>
+        </div>
+      </header>
+      <div
+        class="stage"
+        role="img"
+        aria-label="An example app that uses Spline. Each tag names a part."
+      >
+        <div class="in14">
+          <div
+            class="fg"
+            style="
+              height: 600px;
+              --f0: #1b1c1e;
+              --f1: #232427;
+              --f2: #2a2b2f;
+              --f3: #34363b;
+              --fl: rgba(255, 255, 255, 0.09);
+              --fl2: rgba(255, 255, 255, 0.15);
+              --ft: #ededee;
+              --fs: #b5b7bc;
+              --fm: #a0a3a9;
+              --fi: #ededee;
+              --fit: #1b1c1e;
+              --dot: rgba(255, 255, 255, 0.13);
+              --ok: #7bcf9d;
+              --wa: #e6b962;
+              --no: #f49a8b;
+              --in: #8fb7f0;
+              --vi: #c2a8f2;
+              --hk: #cf9bee;
+              --hs: #7bcf9d;
+              --hf: #8fb7f0;
+              --hn: #e6b962;
+              --hc: #9da0a6;
+              --rd: #33363b;
+              --rd2: #454950;
+              --mapb: #26282b;
+              --wat: #1d2f3a;
+              --prk: #26392e;
+              --a: #db2f80;
+              --at: #eb8db9;
+            "
+          >
+            <div class="a dots f0" style="inset: 0"></div>
+            <div class="a bx" style="left: 18px; top: 18px; width: 150px; padding: 11px 11px 4px">
+              <div
+                class="cd"
+                style="padding: 7px 11px; margin-bottom: 7px; font-weight: 600; font-size: 13.5px"
+              >
+                Webhook
+              </div>
+              <div
+                class="cd"
+                style="padding: 7px 11px; margin-bottom: 7px; font-weight: 600; font-size: 13.5px"
+              >
+                Schedule
+              </div>
+              <div
+                class="cd"
+                style="padding: 7px 11px; margin-bottom: 7px; font-weight: 600; font-size: 13.5px"
+              >
+                HTTP request
+              </div>
+              <div
+                class="cd"
+                style="padding: 7px 11px; margin-bottom: 7px; font-weight: 600; font-size: 13.5px"
+              >
+                If
+              </div>
+              <div
+                class="cd"
+                style="padding: 7px 11px; margin-bottom: 7px; font-weight: 600; font-size: 13.5px"
+              >
+                Set fields
+              </div>
+              <div
+                class="cd"
+                style="padding: 7px 11px; margin-bottom: 7px; font-weight: 600; font-size: 13.5px"
+              >
+                Summarize
+              </div>
+              <div
+                class="cd"
+                style="padding: 7px 11px; margin-bottom: 7px; font-weight: 600; font-size: 13.5px"
+              >
+                Send email
+              </div>
+              <div
+                class="cd"
+                style="padding: 7px 11px; margin-bottom: 7px; font-weight: 600; font-size: 13.5px"
+              >
+                Post to Slack
+              </div>
+            </div>
+            <div class="a r" style="right: 18px; top: 18px; gap: 8px">
+              <span class="pb">Run</span><span class="sbn">Lay out</span
+              ><span class="sbn">Undo</span>
+            </div>
+            <svg class="a" style="inset: 0" width="1040" height="600" aria-hidden="true">
+              <path
+                d="M424 330C455 330 455 330 486 330"
+                fill="none"
+                stroke="var(--a)"
+                stroke-width="2"
+              />
+              <path
+                d="M654 318C682 318 682 226 710 226"
+                fill="none"
+                stroke="var(--a)"
+                stroke-width="2"
+              />
+              <path
+                d="M654 342C682 342 682 436 710 436"
+                fill="none"
+                stroke="var(--fm)"
+                stroke-width="2"
+              />
+            </svg>
+            <div
+              class="a bx"
+              style="
+                left: 198px;
+                top: 262px;
+                width: 226px;
+                background: var(--f1);
+                box-shadow:
+                  inset 0 0 0 1px var(--fl2),
+                  0 14px 34px -14px rgba(0, 0, 0, 0.4);
+              "
+            >
+              <div class="r" style="gap: 11px; padding: 11px 13px">
+                <span
+                  style="
+                    flex: none;
+                    display: grid;
+                    place-items: center;
+                    width: 34px;
+                    height: 34px;
+                    border-radius: 9px;
+                    background: #be185d;
+                    color: #fff;
+                    font-weight: 600;
+                    font-size: 12.5px;
+                  "
+                  >WH</span
+                ><span style="line-height: 1.28"
+                  ><b class="q" style="font-size: 15px">Webhook</b
+                  ><span class="mo m" style="display: block; font-size: 12px"
+                    >POST /orders</span
+                  ></span
+                >
+              </div>
+              <div class="r sb lt" style="height: 35px; padding: 0 13px; font-size: 13.5px">
+                <span class="m">Order</span><span class="num">1042</span>
+              </div>
+              <div class="r sb lt" style="height: 35px; padding: 0 13px; font-size: 13.5px">
+                <span class="m">Customer</span><span class="num">Harlow and Reyes</span>
+              </div>
+              <div class="r sb lt" style="height: 35px; padding: 0 13px; font-size: 13.5px">
+                <span class="m">Total</span><span class="num">$4,850.00</span>
+              </div>
+            </div>
+            <div
+              class="a bx"
+              style="
+                left: 486px;
+                top: 302px;
+                width: 168px;
+                background: var(--f1);
+                box-shadow:
+                  inset 0 0 0 1.5px var(--a),
+                  0 14px 34px -14px rgba(0, 0, 0, 0.4);
+              "
+            >
+              <div class="r" style="gap: 11px; padding: 11px 13px">
+                <span
+                  style="
+                    flex: none;
+                    display: grid;
+                    place-items: center;
+                    width: 34px;
+                    height: 34px;
+                    border-radius: 9px;
+                    background: #b45309;
+                    color: #fff;
+                    font-weight: 600;
+                    font-size: 12.5px;
+                  "
+                  >IF</span
+                ><span style="line-height: 1.28"
+                  ><b class="q" style="font-size: 15px">If</b
+                  ><span class="mo m" style="display: block; font-size: 12px"
+                    >total &gt; 500</span
+                  ></span
+                >
+              </div>
+            </div>
+            <div
+              class="a bx"
+              style="
+                left: 710px;
+                top: 164px;
+                width: 224px;
+                background: var(--f1);
+                box-shadow:
+                  inset 0 0 0 1px var(--fl2),
+                  0 14px 34px -14px rgba(0, 0, 0, 0.4);
+              "
+            >
+              <div class="r" style="gap: 11px; padding: 11px 13px">
+                <span
+                  style="
+                    flex: none;
+                    display: grid;
+                    place-items: center;
+                    width: 34px;
+                    height: 34px;
+                    border-radius: 9px;
+                    background: #6d28d9;
+                    color: #fff;
+                    font-weight: 600;
+                    font-size: 12.5px;
+                  "
+                  >AI</span
+                ><span style="line-height: 1.28"
+                  ><b class="q" style="font-size: 15px">Summarize</b
+                  ><span class="mo m" style="display: block; font-size: 12px"
+                    >Write a short note</span
+                  ></span
+                >
+              </div>
+              <p class="lt" style="margin: 0; padding: 11px 13px; line-height: 1.5">
+                Harlow and Reyes ordered an oak dining table for $4,850.00.
+              </p>
+            </div>
+            <div
+              class="a bx"
+              style="
+                left: 710px;
+                top: 408px;
+                width: 200px;
+                background: var(--f1);
+                box-shadow:
+                  inset 0 0 0 1px var(--fl2),
+                  0 14px 34px -14px rgba(0, 0, 0, 0.4);
+              "
+            >
+              <div class="r" style="gap: 11px; padding: 11px 13px">
+                <span
+                  style="
+                    flex: none;
+                    display: grid;
+                    place-items: center;
+                    width: 34px;
+                    height: 34px;
+                    border-radius: 9px;
+                    background: #0f766e;
+                    color: #fff;
+                    font-weight: 600;
+                    font-size: 12.5px;
+                  "
+                  >SE</span
+                ><span style="line-height: 1.28"
+                  ><b class="q" style="font-size: 15px">Set fields</b
+                  ><span class="mo m" style="display: block; font-size: 12px"
+                    >tag = "small"</span
+                  ></span
+                >
+              </div>
+            </div>
+            <svg class="a" style="inset: 0" width="1040" height="600" aria-hidden="true">
+              <circle
+                cx="424"
+                cy="330"
+                r="5.5"
+                fill="#38a8e0"
+                stroke="var(--f1)"
+                stroke-width="2"
+              />
+              <circle
+                cx="486"
+                cy="330"
+                r="5.5"
+                fill="#38a8e0"
+                stroke="var(--f1)"
+                stroke-width="2"
+              />
+              <circle
+                cx="654"
+                cy="318"
+                r="5.5"
+                fill="#38a8e0"
+                stroke="var(--f1)"
+                stroke-width="2"
+              />
+              <circle
+                cx="654"
+                cy="342"
+                r="5.5"
+                fill="#38a8e0"
+                stroke="var(--f1)"
+                stroke-width="2"
+              />
+              <circle
+                cx="710"
+                cy="226"
+                r="5.5"
+                fill="#38a8e0"
+                stroke="var(--f1)"
+                stroke-width="2"
+              />
+              <circle
+                cx="710"
+                cy="436"
+                r="5.5"
+                fill="#38a8e0"
+                stroke="var(--f1)"
+                stroke-width="2"
+              /></svg
+            ><span class="a mo s" style="left: 656px; top: 256px">true</span
+            ><span class="a mo m" style="left: 656px; top: 392px">false</span>
+            <div
+              class="a bx"
+              style="right: 18px; bottom: 18px; width: 170px; height: 104px; padding: 12px"
+            >
+              <svg viewBox="0 0 146 80" width="146" height="80" aria-hidden="true">
+                <g fill="var(--fl2)">
+                  <rect x="0" y="30" width="34" height="22" rx="3" />
+                  <rect x="46" y="34" width="24" height="10" rx="3" />
+                  <rect x="82" y="12" width="34" height="20" rx="3" />
+                  <rect x="82" y="60" width="30" height="10" rx="3" />
+                </g>
+              </svg>
+            </div>
+          </div>
+          <span class="tg tl_" style="top: 48px; height: 24px">the palette</span
+          ><span class="wire" style="left: 192px; top: 60px; width: 26px"></span
+          ><span class="pin" style="left: 214px; top: 56px"></span
+          ><span class="tg tl_" style="top: 373px; height: 24px">a node</span
+          ><span class="wire" style="left: 192px; top: 385px; width: 206px"></span
+          ><span class="pin" style="left: 394px; top: 381px"></span
+          ><span class="tg tr_" style="top: 22px; height: 24px">the controls</span
+          ><span class="wire" style="left: 1228px; top: 34px; width: 20px"></span
+          ><span class="pin" style="left: 1224px; top: 30px"></span
+          ><span class="tg tr_" style="top: 238px; height: 24px">your own content</span
+          ><span class="wire" style="left: 1138px; top: 250px; width: 110px"></span
+          ><span class="pin" style="left: 1134px; top: 246px"></span
+          ><span class="tg tr_" style="top: 518px; height: 24px"><code>&lt;MiniMap&gt;</code></span
+          ><span class="wire" style="left: 1224px; top: 530px; width: 24px"></span
+          ><span class="pin" style="left: 1220px; top: 526px"></span>
         </div>
       </div>
-    </header>
 
-    <main id="main" class="container">
-      <section id="gallery">
-        <p class="eyebrow">Gallery</p>
-        <h2>
-          One renderer, four kinds of graph<a
-            class="section-link"
-            href="#gallery"
-            aria-label="Link to “One renderer, four kinds of graph”"
-            >#</a
-          >
-        </h2>
-        <p>
-          Each demo is live, and each one imports the <code>@spline-ts</code> packages. A demo loads
-          only when it comes near the view. WebGL and ELK load only for the demos that use them.
-          Each frame has a Demo tab and a Code tab. The Code tab shows the source of the demo.
-        </p>
-        <ul class="chips jump" aria-label="Go to a demo">
-          <li><a href="#demo-org-chart" data-fly-to>Org chart</a></li>
-          <li aria-hidden="true">·</li>
-          <li><a href="#demo-pipeline" data-fly-to>Data pipeline</a></li>
-          <li aria-hidden="true">·</li>
-          <li><a href="#demo-large-graph" data-fly-to>Large graph</a></li>
-          <li aria-hidden="true">·</li>
-          <li><a href="#demo-charts" data-fly-to>Charts</a></li>
-        </ul>
-        <div class="demos">
-          <article class="demo-card" id="demo-org-chart">
-            <h3>Org chart</h3>
-            <p>
-              A tree layout. Hide or show the people under a manager, and the tree moves to its new
-              layout.
-            </p>
-            <div class="demo-box">
-              <iframe
-                src="demo/#/demo/org-chart"
-                title="Org chart demo: a tree layout that moves when you hide or show a team"
-                loading="lazy"
-                data-site-demo
-              ></iframe>
-            </div>
-            <p class="demo-caption">
-              <code>@spline-ts/ember</code>, <code>@spline-ts/layout</code>.
-              <a href="demo/#/demo/org-chart">Open the demo and its code</a>.
-            </p>
-          </article>
-          <article class="demo-card" id="demo-pipeline">
-            <h3>Data pipeline from Mermaid</h3>
-            <p>
-              Edit the Mermaid text of a DAG. ELK lays it out in a worker, and the nodes move to
-              their new places.
-            </p>
-            <div class="demo-box">
-              <iframe
-                src="demo/#/demo/pipeline"
-                title="Data pipeline demo: a DAG from Mermaid text, laid out by ELK"
-                loading="lazy"
-                data-site-demo
-              ></iframe>
-            </div>
-            <p class="demo-caption">
-              <code>@spline-ts/io</code>, <code>@spline-ts/layout</code>.
-              <a href="demo/#/demo/pipeline">Open the demo and its code</a>.
-            </p>
-          </article>
-          <article class="demo-card" id="demo-large-graph">
-            <h3>A graph of 50,000 nodes</h3>
-            <p>
-              Far out, a canvas draws each node and each edge with WebGL. Zoom in, and the nodes in
-              the view mount as DOM.
-            </p>
-            <div class="demo-box">
-              <iframe
-                src="demo/#/demo/large-graph"
-                title="Large graph demo: 50,000 nodes on WebGL, with DOM nodes when you zoom in"
-                loading="lazy"
-                data-site-demo
-              ></iframe>
-            </div>
-            <p class="demo-caption">
-              <code>@spline-ts/ember</code>, <code>@spline-ts/webgl</code>.
-              <a href="demo/#/demo/large-graph">Open the demo and its code</a>.
-            </p>
-          </article>
-          <article class="demo-card" id="demo-charts">
-            <h3>Relational and large-data charts</h3>
-            <p>
-              Sankey, treemap, sunburst, chord and Gantt in SVG, and a scatter of 100,000 points on
-              the canvas.
-            </p>
-            <div class="demo-box">
-              <iframe
-                src="demo/#/demo/charts"
-                title="Charts demo: Sankey, treemap, sunburst, chord, Gantt and a large scatter"
-                loading="lazy"
-                data-site-demo
-              ></iframe>
-            </div>
-            <p class="demo-caption">
-              <code>@spline-ts/charts</code>, <code>@spline-ts/webgl</code>.
-              <a href="demo/#/demo/charts">Open the demo and its code</a>.
-            </p>
-          </article>
-        </div>
-      </section>
-
-      <section id="family">
-        <p class="eyebrow">Ember Workbench</p>
-        <h2>
-          Spline with the other tools<a
-            class="section-link"
-            href="#family"
-            aria-label="Link to “Spline with the other tools”"
-            >#</a
-          >
-        </h2>
-        <p>
-          Spline is a tool of <a href="https://ember-workbench.dev/">Ember Workbench</a>. These
-          demos use Spline with other tools of the family. Each demo runs in the page. It needs no
-          account and no key.
-        </p>
-        <div class="demos">
-          <article class="demo-card" id="demo-switchyard">
-            <h3>Switchyard statechart</h3>
-            <p>
-              A live statechart of a
-              <a href="https://ember-workbench.dev/switchyard/">Switchyard</a> machine. Send an
-              event, and the active state and its edge light up.
-            </p>
-            <div class="demo-box">
-              <iframe
-                src="demo/#/demo/switchyard"
-                title="Switchyard demo: a live statechart of a machine"
-                loading="lazy"
-                data-site-demo
-              ></iframe>
-            </div>
-            <p class="demo-caption">
-              <a href="demo/#/demo/switchyard">Open the demo and its code</a>.
-            </p>
-          </article>
-          <article class="demo-card" id="demo-dovetail">
-            <h3>Dovetail multiplayer</h3>
-            <p>
-              Two users edit one flow. The flow syncs through a
-              <a href="https://ember-workbench.dev/dovetail/">Dovetail</a> document. With no server,
-              two panes run in the page.
-            </p>
-            <div class="demo-box">
-              <iframe
-                src="demo/#/demo/dovetail"
-                title="Dovetail demo: two users edit one flow"
-                loading="lazy"
-                data-site-demo
-              ></iframe>
-            </div>
-            <p class="demo-caption">
-              <a href="demo/#/demo/dovetail">Open the demo and its code</a>.
-            </p>
-          </article>
-          <article class="demo-card" id="demo-marquetry">
-            <h3>Marquetry AI flow</h3>
-            <p>
-              A prompt makes a flow. The model streams a flow spec through
-              <a href="https://ember-workbench.dev/ember-marquetry/">Marquetry</a>, and the nodes
-              show while they stream. With no model, the demo plays a recorded stream.
-            </p>
-            <div class="demo-box">
-              <iframe
-                src="demo/#/demo/marquetry"
-                title="Marquetry demo: a prompt streams a flow"
-                loading="lazy"
-                data-site-demo
-              ></iframe>
-            </div>
-            <p class="demo-caption">
-              <a href="demo/#/demo/marquetry">Open the demo and its code</a>.
-            </p>
-          </article>
-          <article class="demo-card" id="demo-formwright">
-            <h3>Formwright node forms</h3>
-            <p>
-              Each node has a
-              <a href="https://ember-workbench.dev/ember-formwright/">Formwright</a> form. Change a
-              field, and the data of the node changes. The edges carry the values.
-            </p>
-            <div class="demo-box">
-              <iframe
-                src="demo/#/demo/formwright"
-                title="Formwright demo: a form in each node, and the edges carry the values"
-                loading="lazy"
-                data-site-demo
-              ></iframe>
-            </div>
-            <p class="demo-caption">
-              <a href="demo/#/demo/formwright">Open the demo and its code</a>.
-            </p>
-          </article>
-        </div>
-      </section>
-
-      <section id="no-listener">
-        <p class="eyebrow">How it stays fast</p>
-        <h2>
-          A static node has no listener<a
-            class="section-link"
-            href="#no-listener"
-            aria-label="Link to “A static node has no listener”"
-            >#</a
-          >
-        </h2>
-        <p>
-          A node that you do not touch is plain DOM. The pane has one listener for each event type,
-          and it finds the node from the event target.
-        </p>
-        <div class="pair">
-          <div>
-            <ol class="steps">
-              <li>Look at the count: the static nodes have no listener.</li>
-              <li>
-                Hover a node, or tap it. Its toolbar and its handles mount, with their listeners.
-              </li>
-              <li>Move away. The toolbar and the handles unmount, and the count goes down.</li>
-            </ol>
-            <p>
-              A drag writes <code>style.transform</code> in each animation frame. The store gets the
-              new positions one time, at the end of the drag. So a large flow mounts fast, and a
-              drag does not render each node again.
-            </p>
-            <p class="demo-caption">
-              <code>@spline-ts/ember</code>.
-              <a href="demo/#/demo/listeners">Open the demo and its code</a>.
-            </p>
+      <main id="main">
+        <section class="px scn" id="gallery">
+          <h2>
+            One renderer, four kinds of graph<a
+              class="section-link"
+              href="#gallery"
+              aria-label="Link to “One renderer, four kinds of graph”"
+              >#</a
+            >
+          </h2>
+          <p class="sub">
+            Each demo is live, and each one imports the <code>@spline-ts</code> packages. A demo
+            loads only when it comes near the view. WebGL and ELK load only for the demos that use
+            them. Each frame has a Demo tab and a Code tab. The Code tab shows the source of the
+            demo.
+          </p>
+          <div class="demos">
+            <article class="demo-card" id="demo-org-chart">
+              <h3>Org chart</h3>
+              <p>
+                A tree layout. Hide or show the people under a manager, and the tree moves to its
+                new layout.
+              </p>
+              <div class="demo-box">
+                <iframe
+                  src="demo/#/demo/org-chart"
+                  title="Org chart demo: a tree layout that moves when you hide or show a team"
+                  loading="lazy"
+                  data-site-demo
+                ></iframe>
+              </div>
+              <p class="demo-caption">
+                <code>@spline-ts/ember</code>, <code>@spline-ts/layout</code>.
+                <a href="demo/#/demo/org-chart">Open the demo and its code</a>.
+              </p>
+            </article>
+            <article class="demo-card" id="demo-pipeline">
+              <h3>Data pipeline from Mermaid</h3>
+              <p>
+                Edit the Mermaid text of a DAG. ELK lays it out in a worker, and the nodes move to
+                their new places.
+              </p>
+              <div class="demo-box">
+                <iframe
+                  src="demo/#/demo/pipeline"
+                  title="Data pipeline demo: a DAG from Mermaid text, laid out by ELK"
+                  loading="lazy"
+                  data-site-demo
+                ></iframe>
+              </div>
+              <p class="demo-caption">
+                <code>@spline-ts/io</code>, <code>@spline-ts/layout</code>.
+                <a href="demo/#/demo/pipeline">Open the demo and its code</a>.
+              </p>
+            </article>
+            <article class="demo-card" id="demo-large-graph">
+              <h3>A graph of 50,000 nodes</h3>
+              <p>
+                Far out, a canvas draws each node and each edge with WebGL. Zoom in, and the nodes
+                in the view mount as DOM.
+              </p>
+              <div class="demo-box">
+                <iframe
+                  src="demo/#/demo/large-graph"
+                  title="Large graph demo: 50,000 nodes on WebGL, with DOM nodes when you zoom in"
+                  loading="lazy"
+                  data-site-demo
+                ></iframe>
+              </div>
+              <p class="demo-caption">
+                <code>@spline-ts/ember</code>, <code>@spline-ts/webgl</code>.
+                <a href="demo/#/demo/large-graph">Open the demo and its code</a>.
+              </p>
+            </article>
+            <article class="demo-card" id="demo-charts">
+              <h3>Relational and large-data charts</h3>
+              <p>
+                Sankey, treemap, sunburst, chord and Gantt in SVG, and a scatter of 100,000 points
+                on the canvas.
+              </p>
+              <div class="demo-box">
+                <iframe
+                  src="demo/#/demo/charts"
+                  title="Charts demo: Sankey, treemap, sunburst, chord, Gantt and a large scatter"
+                  loading="lazy"
+                  data-site-demo
+                ></iframe>
+              </div>
+              <p class="demo-caption">
+                <code>@spline-ts/charts</code>, <code>@spline-ts/webgl</code>.
+                <a href="demo/#/demo/charts">Open the demo and its code</a>.
+              </p>
+            </article>
           </div>
-          <div class="demo-box">
-            <iframe
-              src="demo/#/demo/listeners"
-              title="No listener demo: hover a node and see its listeners mount and unmount"
-              loading="lazy"
-              data-site-demo
-            ></iframe>
-          </div>
-        </div>
-      </section>
+        </section>
 
-      <section id="packages">
-        <p class="eyebrow">Packages</p>
-        <h2>
-          The packages, drawn by Spline<a
-            class="section-link"
-            href="#packages"
-            aria-label="Link to “The packages, drawn by Spline”"
-            >#</a
-          >
-        </h2>
-        <p>
-          Each package is a node, and each dependency is an edge. Select a node to open the README
-          of its package. Use only the packages that you need.
-        </p>
-        <div class="pair">
-          <div>
-            <ul class="steps">
-              <li>
-                <code>@spline-ts/core</code>: the store, the changes and the geometry. It is a port
-                of <code>@xyflow/system</code>, with no Ember import.
-              </li>
-              <li>
-                <code>@spline-ts/ember</code>: <code>Flow</code>, the editor, the background, the
-                controls and the minimap.
-              </li>
-              <li><code>@spline-ts/layout</code>: ELK in a worker, d3-dag, tree and force.</li>
-              <li>
-                <code>@spline-ts/io</code>: Mermaid, DOT, JSON Canvas and ELK JSON in and out, SVG
-                and PNG out.
-              </li>
-              <li><code>@spline-ts/webgl</code>: the canvas layer for large graphs.</li>
-              <li><code>@spline-ts/charts</code>: Sankey, treemap, sunburst, chord and Gantt.</li>
-              <li><code>@spline-ts/test-support</code>: a harness for each component.</li>
-              <li>
-                <code>@spline-ts/cli</code>: the <code>spline</code> command. It copies the source
-                of a component into your app, as shadcn/ui does:
-                <code>npx @spline-ts/cli add flow</code>.
-              </li>
-            </ul>
-            <p class="demo-caption">
-              <a href="demo/#/demo/packages">Open the map and its code</a>.
-            </p>
+        <section class="px scn" id="family">
+          <h2>
+            Spline with the other tools<a
+              class="section-link"
+              href="#family"
+              aria-label="Link to “Spline with the other tools”"
+              >#</a
+            >
+          </h2>
+          <p class="sub">
+            Spline is a tool of <a href="https://ember-workbench.dev/">Ember Workbench</a>. These
+            demos use Spline with other tools of the family. Each demo runs in the page. It needs no
+            account and no key.
+          </p>
+          <div class="demos">
+            <article class="demo-card" id="demo-switchyard">
+              <h3>Switchyard statechart</h3>
+              <p>
+                A live statechart of a
+                <a href="https://ember-workbench.dev/switchyard/">Switchyard</a> machine. Send an
+                event, and the active state and its edge light up.
+              </p>
+              <div class="demo-box">
+                <iframe
+                  src="demo/#/demo/switchyard"
+                  title="Switchyard demo: a live statechart of a machine"
+                  loading="lazy"
+                  data-site-demo
+                ></iframe>
+              </div>
+              <p class="demo-caption">
+                <a href="demo/#/demo/switchyard">Open the demo and its code</a>.
+              </p>
+            </article>
+            <article class="demo-card" id="demo-dovetail">
+              <h3>Dovetail multiplayer</h3>
+              <p>
+                Two users edit one flow. The flow syncs through a
+                <a href="https://ember-workbench.dev/dovetail/">Dovetail</a> document. With no
+                server, two panes run in the page.
+              </p>
+              <div class="demo-box">
+                <iframe
+                  src="demo/#/demo/dovetail"
+                  title="Dovetail demo: two users edit one flow"
+                  loading="lazy"
+                  data-site-demo
+                ></iframe>
+              </div>
+              <p class="demo-caption">
+                <a href="demo/#/demo/dovetail">Open the demo and its code</a>.
+              </p>
+            </article>
+            <article class="demo-card" id="demo-marquetry">
+              <h3>Marquetry AI flow</h3>
+              <p>
+                A prompt makes a flow. The model streams a flow spec through
+                <a href="https://ember-workbench.dev/ember-marquetry/">Marquetry</a>, and the nodes
+                show while they stream. With no model, the demo plays a recorded stream.
+              </p>
+              <div class="demo-box">
+                <iframe
+                  src="demo/#/demo/marquetry"
+                  title="Marquetry demo: a prompt streams a flow"
+                  loading="lazy"
+                  data-site-demo
+                ></iframe>
+              </div>
+              <p class="demo-caption">
+                <a href="demo/#/demo/marquetry">Open the demo and its code</a>.
+              </p>
+            </article>
+            <article class="demo-card" id="demo-formwright">
+              <h3>Formwright node forms</h3>
+              <p>
+                Each node has a
+                <a href="https://ember-workbench.dev/ember-formwright/">Formwright</a> form. Change
+                a field, and the data of the node changes. The edges carry the values.
+              </p>
+              <div class="demo-box">
+                <iframe
+                  src="demo/#/demo/formwright"
+                  title="Formwright demo: a form in each node, and the edges carry the values"
+                  loading="lazy"
+                  data-site-demo
+                ></iframe>
+              </div>
+              <p class="demo-caption">
+                <a href="demo/#/demo/formwright">Open the demo and its code</a>.
+              </p>
+            </article>
           </div>
-          <div class="demo-box">
-            <iframe
-              src="demo/#/demo/packages"
-              title="The packages map: each package of Spline is a node, and each dependency an edge"
-              loading="lazy"
-              data-site-demo
-            ></iframe>
-          </div>
-        </div>
-      </section>
+        </section>
 
-      <section id="install">
-        <p class="eyebrow">Get started</p>
-        <h2>Install<a class="section-link" href="#install" aria-label="Link to “Install”">#</a></h2>
-        <p>Spline needs ember-source 6.12 or later. The Ember packages are v2 add-ons.</p>
-        <pre data-lang="bash"><code><span class="t">pnpm</span> add @spline-ts/ember @spline-ts/core
+        <section class="px scn" id="no-listener">
+          <h2>
+            A static node has no listener<a
+              class="section-link"
+              href="#no-listener"
+              aria-label="Link to “A static node has no listener”"
+              >#</a
+            >
+          </h2>
+          <p class="sub">
+            A node that you do not touch is plain DOM. The pane has one listener for each event
+            type, and it finds the node from the event target.
+          </p>
+          <div class="pair">
+            <div>
+              <ol class="steps">
+                <li>Look at the count: the static nodes have no listener.</li>
+                <li>
+                  Hover a node, or tap it. Its toolbar and its handles mount, with their listeners.
+                </li>
+                <li>Move away. The toolbar and the handles unmount, and the count goes down.</li>
+              </ol>
+              <p>
+                A drag writes <code>style.transform</code> in each animation frame. The store gets
+                the new positions one time, at the end of the drag. So a large flow mounts fast, and
+                a drag does not render each node again.
+              </p>
+              <p class="demo-caption">
+                <code>@spline-ts/ember</code>.
+                <a href="demo/#/demo/listeners">Open the demo and its code</a>.
+              </p>
+            </div>
+            <div class="demo-box">
+              <iframe
+                src="demo/#/demo/listeners"
+                title="No listener demo: hover a node and see its listeners mount and unmount"
+                loading="lazy"
+                data-site-demo
+              ></iframe>
+            </div>
+          </div>
+        </section>
+
+        <section class="px scn" id="packages">
+          <h2>
+            The packages, drawn by Spline<a
+              class="section-link"
+              href="#packages"
+              aria-label="Link to “The packages, drawn by Spline”"
+              >#</a
+            >
+          </h2>
+          <p class="sub">
+            Each package is a node, and each dependency is an edge. Select a node to open the README
+            of its package. Use only the packages that you need.
+          </p>
+          <div class="pair">
+            <div>
+              <ul class="steps">
+                <li>
+                  <code>@spline-ts/core</code>: the store, the changes and the geometry. It is a
+                  port of <code>@xyflow/system</code>, with no Ember import.
+                </li>
+                <li>
+                  <code>@spline-ts/ember</code>: <code>Flow</code>, the editor, the background, the
+                  controls and the minimap.
+                </li>
+                <li><code>@spline-ts/layout</code>: ELK in a worker, d3-dag, tree and force.</li>
+                <li>
+                  <code>@spline-ts/io</code>: Mermaid, DOT, JSON Canvas and ELK JSON in and out, SVG
+                  and PNG out.
+                </li>
+                <li><code>@spline-ts/webgl</code>: the canvas layer for large graphs.</li>
+                <li><code>@spline-ts/charts</code>: Sankey, treemap, sunburst, chord and Gantt.</li>
+                <li><code>@spline-ts/test-support</code>: a harness for each component.</li>
+                <li>
+                  <code>@spline-ts/cli</code>: the <code>spline</code> command. It copies the source
+                  of a component into your app, as shadcn/ui does:
+                  <code>npx @spline-ts/cli add flow</code>.
+                </li>
+              </ul>
+              <p class="demo-caption">
+                <a href="demo/#/demo/packages">Open the map and its code</a>.
+              </p>
+            </div>
+            <div class="demo-box">
+              <iframe
+                src="demo/#/demo/packages"
+                title="The packages map: each package of Spline is a node, and each dependency an edge"
+                loading="lazy"
+                data-site-demo
+              ></iframe>
+            </div>
+          </div>
+        </section>
+
+        <section class="px scn" id="install">
+          <h2>
+            Install<a class="section-link" href="#install" aria-label="Link to “Install”">#</a>
+          </h2>
+          <p class="sub">
+            Spline needs ember-source 6.12 or later. The Ember packages are v2 add-ons.
+          </p>
+          <pre
+            data-lang="bash"
+          ><code><span class="t">pnpm</span> add @spline-ts/ember @spline-ts/core
 <span class="t">pnpm</span> add -D @spline-ts/test-support</code></pre>
-        <h3>Or copy the source in</h3>
-        <p>
-          To change the markup or the behavior of a component, copy its source into your app with
-          <code>@spline-ts/cli</code>. Its <code>spline</code> command is the
-          <code>add</code> command of shadcn/ui, for Ember, with the same options. A copy keeps the
-          CSS classes and the test selectors of Spline. The CLI installs the npm packages that the
-          copies import, for example the engine, <code>@spline-ts/core</code>. To update a copy, run
-          <code>add</code> again. It shows what changed, and it updates the copies that you did not
-          change. It never overwrites your changes without a question.
-        </p>
-        <div class="pair">
-          <pre data-lang="bash"><code><span class="c"># Copy it in.</span>
+          <h3>Or copy the source in</h3>
+          <p>
+            To change the markup or the behavior of a component, copy its source into your app with
+            <code>@spline-ts/cli</code>. Its <code>spline</code> command is the
+            <code>add</code> command of shadcn/ui, for Ember, with the same options. A copy keeps
+            the CSS classes and the test selectors of Spline. The CLI installs the npm packages that
+            the copies import, for example the engine, <code>@spline-ts/core</code>. To update a
+            copy, run <code>add</code> again. It shows what changed, and it updates the copies that
+            you did not change. It never overwrites your changes without a question.
+          </p>
+          <div class="pair">
+            <pre data-lang="bash"><code><span class="c"># Copy it in.</span>
 <span class="t">npx</span> @spline-ts/cli add flow
 <span class="c"># Later: see what changed.</span>
 <span class="t">npx</span> @spline-ts/cli add flow --diff
 <span class="c"># Take the new version.</span>
 <span class="t">npx</span> @spline-ts/cli add flow --overwrite</code></pre>
-          <pre
-            data-lang="json"
-          ><code><span class="c">// spline.json: where the copies are, and what the CLI wrote</span>
+            <pre
+              data-lang="json"
+            ><code><span class="c">// spline.json: where the copies are, and what the CLI wrote</span>
 {
   <span class="s">"path"</span>: <span class="s">"app/spline"</span>,
   <span class="s">"files"</span>: { <span class="s">"components/flow.gts"</span>: <span class="s">"2736308b…"</span> }
 }</code></pre>
-        </div>
-        <p>
-          The guide page <a href="guide/getting-started/copy.md">Copy components</a> has the options
-          and the update steps.
-        </p>
-        <p class="label-above">A first flow</p>
-        <p>
-          <code>Flow</code> does not change your nodes. It sends changes, and
-          <code>updateNodes</code> applies them. Give the parent of the flow a size.
-        </p>
-        <pre
-          data-lang="glimmer-ts"
-        ><code><span class="k">import</span> Component <span class="k">from</span> <span class="s">'@glimmer/component'</span>
+          </div>
+          <p>
+            The guide page <a href="guide/getting-started/copy.md">Copy components</a> has the
+            options and the update steps.
+          </p>
+          <p class="label-above">A first flow</p>
+          <p>
+            <code>Flow</code> does not change your nodes. It sends changes, and
+            <code>updateNodes</code> applies them. Give the parent of the flow a size.
+          </p>
+          <pre
+            data-lang="glimmer-ts"
+          ><code><span class="k">import</span> Component <span class="k">from</span> <span class="s">'@glimmer/component'</span>
 <span class="k">import</span> { tracked } <span class="k">from</span> <span class="s">'@glimmer/tracking'</span>
 <span class="k">import</span> { Flow, <span class="k">type</span> Edge, <span class="k">type</span> Node } <span class="k">from</span> <span class="s">'@spline-ts/ember'</span>
 <span class="k">import</span> { addEdge, updateNodes, <span class="k">type</span> Connection, <span class="k">type</span> NodeChange } <span class="k">from</span> <span class="s">'@spline-ts/core'</span>
@@ -638,27 +808,29 @@
     &lt;/<span class="k">div</span>&gt;
   &lt;/<span class="k">template</span>&gt;
 }</code></pre>
-        <p>
-          As with shadcn/ui, you can own the code.
-          <code>npx @spline-ts/cli add default-node</code> copies the source of the default node
-          into your app, so that you can change it. It also copies the Handle that the node uses.
-          The copy goes in the same <code>Flow</code>, it still uses the CSS of Spline, and
-          <code>FlowHarness</code> still tests it.
-        </p>
-        <div class="pair">
-          <div>
-            <p class="label-above">Copy it in</p>
-            <pre data-lang="bash"><code>$ <span class="t">npx</span> @spline-ts/cli add default-node
+          <p>
+            As with shadcn/ui, you can own the code.
+            <code>npx @spline-ts/cli add default-node</code> copies the source of the default node
+            into your app, so that you can change it. It also copies the Handle that the node uses.
+            The copy goes in the same <code>Flow</code>, it still uses the CSS of Spline, and
+            <code>FlowHarness</code> still tests it.
+          </p>
+          <div class="pair">
+            <div>
+              <p class="label-above">Copy it in</p>
+              <pre
+                data-lang="bash"
+              ><code>$ <span class="t">npx</span> @spline-ts/cli add default-node
 Created app/spline/components/nodes/default-node.gts
 Created app/spline/components/nodes/label.ts
 Created app/spline/types.ts
 Created app/spline/components/handle.gts</code></pre>
-          </div>
-          <div>
-            <p class="label-above">Your copy, tested by the same harness</p>
-            <pre
-              data-lang="glimmer-ts"
-            ><code><span class="k">import</span> DefaultNode <span class="k">from</span> <span class="s">'my-app/spline/components/nodes/default-node.gts'</span>
+            </div>
+            <div>
+              <p class="label-above">Your copy, tested by the same harness</p>
+              <pre
+                data-lang="glimmer-ts"
+              ><code><span class="k">import</span> DefaultNode <span class="k">from</span> <span class="s">'my-app/spline/components/nodes/default-node.gts'</span>
 <span class="k">import</span> { FlowHarness } <span class="k">from</span> <span class="s">'@spline-ts/test-support'</span>
 
 <span class="k">const</span> nodeTypes = { default: DefaultNode }
@@ -668,67 +840,57 @@ Created app/spline/components/handle.gts</code></pre>
 
 <span class="k">const</span> flow = <span class="k">new</span> <span class="t">FlowHarness</span>(ember())
 <span class="k">await</span> flow.nodeTexts.should.deep.equal([<span class="s">'Start'</span>, <span class="s">'End'</span>])</code></pre>
+            </div>
           </div>
-        </div>
-        <p>
-          Read the <a href="guide/getting-started/introduction.md">introduction</a> and the
-          <a href="guide/getting-started/installation.md">installation page</a> of the
-          <a href="guide/">guide</a>. See each component in the <a href="stories/">stories</a>. Open
-          each demo in full on the <a href="demo/">demo page</a>.
-        </p>
-        <div class="features four">
-          <article class="jn-card group/card" data-slot="card" data-size="default">
-            <div class="jn-card-header group/card-header" data-slot="card-header">
-              <h3 class="jn-card-title jn-font-heading" data-slot="card-title">Controlled</h3>
-              <p class="jn-card-description" data-slot="card-description">
-                You keep the nodes and the edges. Spline sends changes, and you apply them.
-              </p>
+          <p>
+            Read the <a href="guide/getting-started/introduction.md">introduction</a> and the
+            <a href="guide/getting-started/installation.md">installation page</a> of the
+            <a href="guide/">guide</a>. See each component in the <a href="stories/">stories</a>.
+            Open each demo in full on the <a href="demo/">demo page</a>.
+          </p>
+          <div class="win">
+            <div class="pn p4">
+              <div>
+                <h3>Controlled</h3>
+                <p>You keep the nodes and the edges. Spline sends changes, and you apply them.</p>
+              </div>
+              <div>
+                <h3>Touch</h3>
+                <p>
+                  Pan, pinch to zoom, drag and connect with a finger. Press and hold to draw a
+                  selection box.
+                </p>
+              </div>
+              <div>
+                <h3>Keyboard</h3>
+                <p>
+                  Move the focus with the arrow keys. Undo, copy, paste and group with the usual
+                  keys.
+                </p>
+              </div>
+              <div>
+                <h3>Tested</h3>
+                <p>Test your flows with the harnesses of <code>@spline-ts/test-support</code>.</p>
+              </div>
             </div>
-          </article>
-          <article class="jn-card group/card" data-slot="card" data-size="default">
-            <div class="jn-card-header group/card-header" data-slot="card-header">
-              <h3 class="jn-card-title jn-font-heading" data-slot="card-title">Touch</h3>
-              <p class="jn-card-description" data-slot="card-description">
-                Pan, pinch to zoom, drag and connect with a finger. Press and hold to draw a
-                selection box.
-              </p>
-            </div>
-          </article>
-          <article class="jn-card group/card" data-slot="card" data-size="default">
-            <div class="jn-card-header group/card-header" data-slot="card-header">
-              <h3 class="jn-card-title jn-font-heading" data-slot="card-title">Keyboard</h3>
-              <p class="jn-card-description" data-slot="card-description">
-                Move the focus with the arrow keys. Undo, copy, paste and group with the usual keys.
-              </p>
-            </div>
-          </article>
-          <article class="jn-card group/card" data-slot="card" data-size="default">
-            <div class="jn-card-header group/card-header" data-slot="card-header">
-              <h3 class="jn-card-title jn-font-heading" data-slot="card-title">Tested</h3>
-              <p class="jn-card-description" data-slot="card-description">
-                Test your flows with the harnesses of <code>@spline-ts/test-support</code>.
-              </p>
-            </div>
-          </article>
-        </div>
-      </section>
-    </main>
+          </div>
+        </section>
+      </main>
+    </div>
 
     <!-- workbench-footer: written by scripts/workbench-footer/footer.mjs; do not edit -->
     <!-- prettier-ignore -->
     <footer class="wb-footer">
 <div class="wb-inner">
 <div class="wb-row">
-<p class="wb-brand"><a class="wb-name" href="./"><img src="logo.svg" alt="" width="24" height="24">Spline</a> <span>MIT © <a class="wb-holder" href="https://joegaudet.com/"><img src="https://ember-workbench.dev/images/joe.webp" alt="" width="22" height="22">Joe Gaudet</a></span></p>
+<a class="wb-name" href="./"><img src="logo.svg" alt="" width="30" height="30">Spline</a>
 <ul class="wb-links">
 <li><a href="guide/">Guide</a></li>
 <li><a href="stories/">Stories</a></li>
 <li><a href="https://github.com/ember-workbench/spline">GitHub</a></li>
 </ul>
+<a class="wb-search" data-workbench-search="footer" href="https://ember-workbench.dev/?q=" aria-label="Search all the tools"><svg viewBox="0 0 22 22" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="9.5" cy="9.5" r="6.5"/><path d="M14.5 14.5 20 20"/></svg><span class="wb-search-label">Search</span><span class="wb-search-key" aria-hidden="true"></span></a>
 </div>
-<p class="wb-notice">The flow engine is a port of @xyflow/system (MIT), by webkid GmbH.</p>
-<div class="wb-family">
-<a href="https://ember-workbench.dev/"><img src="https://ember-workbench.dev/images/logo.svg" alt="" width="16" height="16"> Part of Ember Workbench</a>
 <div class="wb-kinds">
 <div class="wb-kind"><span>Libraries</span>
 <ul class="wb-tools" data-kind="library">
@@ -736,16 +898,20 @@ Created app/spline/components/handle.gts</code></pre>
 <li><a href="https://ember-workbench.dev/formwright/"><img src="https://ember-workbench.dev/images/logos/ember-formwright.svg" alt="" width="16" height="16">Formwright</a></li>
 <li><a href="https://ember-workbench.dev/lattice/"><img src="https://ember-workbench.dev/images/logos/ember-lattice.svg" alt="" width="16" height="16">Lattice</a></li>
 <li><a href="https://ember-workbench.dev/switchyard/"><img src="https://ember-workbench.dev/images/logos/switchyard.svg" alt="" width="16" height="16">Switchyard</a></li>
-<li><a href="https://ember-workbench.dev/truss/"><img src="https://ember-workbench.dev/images/logos/truss.svg" alt="" width="16" height="16">Truss</a></li>
 <li><a href="https://ember-workbench.dev/dovetail/"><img src="https://ember-workbench.dev/images/logos/dovetail.svg" alt="" width="16" height="16">Dovetail</a></li>
+<li><a href="https://ember-workbench.dev/ledger/"><img src="https://ember-workbench.dev/images/logos/ledger.svg" alt="" width="16" height="16">Ledger</a></li>
+<li><a href="https://ember-workbench.dev/inlay/"><img src="https://ember-workbench.dev/images/logos/inlay.svg" alt="" width="16" height="16">Inlay</a></li>
 <li><a href="https://ember-workbench.dev/real-enums/"><img src="https://ember-workbench.dev/images/logos/real-enums.svg" alt="" width="16" height="16">Real Enums</a></li>
 <li><a href="https://ember-workbench.dev/millwork/"><img src="https://ember-workbench.dev/images/logos/millwork.svg" alt="" width="16" height="16">Millwork</a></li>
+<li><a href="https://ember-workbench.dev/truss/"><img src="https://ember-workbench.dev/images/logos/truss.svg" alt="" width="16" height="16">Truss</a></li>
 <li><a href="https://ember-workbench.dev/veneer/"><img src="https://ember-workbench.dev/images/logos/veneer.svg" alt="" width="16" height="16">Veneer</a></li>
 <li><a href="https://ember-workbench.dev/marquetry/"><img src="https://ember-workbench.dev/images/logos/ember-marquetry.svg" alt="" width="16" height="16">Marquetry</a></li>
 <li><a href="https://ember-workbench.dev/meridian/"><img src="https://ember-workbench.dev/images/logos/meridian.svg" alt="" width="16" height="16">Meridian</a></li>
 <li><a href="https://ember-workbench.dev/spline/" aria-current="page"><img src="https://ember-workbench.dev/images/logos/spline.svg" alt="" width="16" height="16">Spline</a></li>
 <li><a href="https://ember-workbench.dev/scribe/"><img src="https://ember-workbench.dev/images/logos/scribe.svg" alt="" width="16" height="16">Scribe</a></li>
 <li><a href="https://ember-workbench.dev/harnessed/"><img src="https://ember-workbench.dev/images/logos/harnessed.svg" alt="" width="16" height="16">Harnessed</a></li>
+<li><a href="https://ember-workbench.dev/foreman/"><img src="https://ember-workbench.dev/images/logos/foreman.svg" alt="" width="16" height="16">Foreman</a></li>
+<li><a href="https://ember-workbench.dev/biscuit/"><img src="https://ember-workbench.dev/images/logos/biscuit.svg" alt="" width="16" height="16">Biscuit</a></li>
 </ul>
 </div>
 <div class="wb-kind"><span>Apps</span>
@@ -758,10 +924,20 @@ Created app/spline/components/handle.gts</code></pre>
 <div class="wb-kind"><span>Tooling</span>
 <ul class="wb-tools" data-kind="tooling">
 <li><a href="https://ember-workbench.dev/jig/"><img src="https://ember-workbench.dev/images/logos/jig.svg" alt="" width="16" height="16">Jig</a></li>
+<li><a href="https://ember-workbench.dev/till/"><img src="https://ember-workbench.dev/images/logos/till.svg" alt="" width="16" height="16">Till</a></li>
+<li><a href="https://ember-workbench.dev/railyard/"><img src="https://ember-workbench.dev/images/logos/railyard.svg" alt="" width="16" height="16">Railyard</a></li>
 <li><a href="https://ember-workbench.dev/skillsaw/"><img src="https://ember-workbench.dev/images/logos/skillsaw.svg" alt="" width="16" height="16">Skillsaw</a></li>
 </ul>
 </div>
 </div>
+<p class="wb-notice">The flow engine is a port of @xyflow/system (MIT), by webkid GmbH.</p>
+<div class="wb-end">
+<p class="wb-brand">MIT © <a class="wb-holder" href="https://joegaudet.com/"><img src="https://ember-workbench.dev/images/joe.webp" alt="" width="22" height="22">Joe Gaudet</a></p>
+<p class="wb-family"><a href="https://ember-workbench.dev/"><img src="https://ember-workbench.dev/images/logo.svg" alt="" width="16" height="16"> Part of Ember Workbench</a></p>
+<ul class="wb-links">
+<li><a href="https://ember-workbench.dev/status/">Status</a></li>
+<li><a href="https://ember-workbench.dev/knowledge-base/">Knowledge base</a></li>
+</ul>
 </div>
 </div>
 </footer>

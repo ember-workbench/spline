@@ -49,21 +49,6 @@
   --ring: var(--g-accent);
 }
 
-/* A flow canvas stays white in both schemes, so the controls on it keep the light colours. */
-.example-flow:not(.dark) {
-  --background: #ffffff;
-  --foreground: #172026;
-  --secondary: #f4f7f8;
-  --secondary-foreground: #172026;
-  --muted: #f4f7f8;
-  --muted-foreground: #51606a;
-  --accent: rgb(190 24 93 / 0.1);
-  --accent-foreground: #172026;
-  --border: #dfe6ea;
-  --input: #dfe6ea;
-  --ring: #be185d;
-}
-
 /* The tests audit the light colours (tests/helpers). */
 :root.light {
   color-scheme: light;
@@ -258,10 +243,9 @@ html {
   padding: 1.5rem 0 5rem;
 }
 
-/* The shared Ember Workbench footer (workbench-footer.css): the guide accent and width. */
-.wb-footer {
-  --wb-accent: var(--g-accent);
-  --wb-max: calc(1240px - 4rem); /* .guide-layout, less its side padding */
+/* The light pink of the Spline gem, for the links of the guide (workbench-guide.css). */
+:root {
+  --wb-tool: #ee9bc3;
 }
 
 @media (max-width: 860px) {
@@ -581,10 +565,10 @@ html {
   box-sizing: border-box;
   min-width: 170px;
   padding: 8px 12px;
-  border: 1px solid #1a192b;
+  border: 1px solid var(--g-border);
   border-radius: 8px;
-  background: #fff;
-  color: #1a192b;
+  background: var(--g-surface);
+  color: var(--g-fg);
   font-size: 12px;
 }
 
@@ -610,7 +594,7 @@ html {
   margin: 0;
   padding: 0;
   list-style: none;
-  color: #3f3f46;
+  color: var(--g-muted);
 }
 
 .wf-ports-out {
@@ -651,10 +635,10 @@ html {
   gap: 10px;
   min-width: 140px;
   padding: 8px 12px;
-  border: 1px solid #1a192b;
+  border: 1px solid var(--g-border);
   border-radius: 10px;
-  background: #fff;
-  color: #1a192b;
+  background: var(--g-surface);
+  color: var(--g-fg);
   font-size: 13px;
 }
 
@@ -669,7 +653,7 @@ html {
 }
 
 .person-role {
-  color: #52525b;
+  color: var(--g-muted);
   font-size: 12px;
 }
 

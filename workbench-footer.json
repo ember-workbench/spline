@@ -1,6 +1,5 @@
 {
   "slug": "spline",
-  "name": "Spline",
   "logo": "logo.svg",
   "links": [
     ["Guide", "guide/"],
@@ -18,7 +17,9 @@
       "type": "gts",
       "file": "docs-app/app/components/workbench-footer.gts",
       "base": "https://ember-workbench.dev/spline/",
-      "css": "docs-app/app/styles/workbench-footer.css"
+      "css": "docs-app/app/styles/workbench-footer.css",
+      "header": "docs-app/app/components/workbench-header.gts"
     }
-  ]
+  ],
+  "header": true
 }
