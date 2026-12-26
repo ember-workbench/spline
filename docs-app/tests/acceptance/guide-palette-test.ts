@@ -28,9 +28,9 @@ module('Acceptance | guide palette', function (hooks) {
     await title.text.should.equal('Static nodes')
   })
 
-  test('the search button opens the palette on a section of a page', async function () {
+  test('the search of the header opens the palette on a section of a page', async function () {
     await visit('/')
-    await SplineHarness.at(ember(), role('button', { name: /^Search/ })).self.click()
+    await SplineHarness.at(ember(), role('link', { name: /^Search this site/ })).self.click()
     const palette = new PaletteHarness(ember())
     await palette.type('dark scheme')
     await palette.labels.should.include('Theming › The dark scheme')

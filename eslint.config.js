@@ -22,6 +22,7 @@ export default tseslint.config(
       // scripts/workbench-footer.test.mjs.
       'scripts/workbench-footer/**',
       'docs-app/app/components/workbench-footer.gts',
+      'docs-app/app/components/workbench-header.gts',
       // The registry of @spline-ts/cli: copies of the component source, written by its build.
       'packages/cli/registry/**',
       'test-app/config/**',
