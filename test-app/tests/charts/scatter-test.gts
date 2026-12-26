@@ -2,7 +2,8 @@
 // a tooltip of the nearest point in the next frame.
 import { module, test } from 'qunit'
 import { setupRenderingTest } from 'ember-qunit'
-import { render } from '@ember/test-helpers'
+import { render, settled } from '@ember/test-helpers'
+import { tracked } from '@glimmer/tracking'
 import { ember } from '@harnessed-ts/ember'
 import { Scatter } from '@spline-ts/charts'
 import { isWebGL2Supported } from '@spline-ts/webgl'
@@ -139,6 +140,118 @@ module('Charts | Scatter', function (hooks) {
     await scatter.state.should.equal('ready')
     await scatter.pixel({ x: 264, y: 142 }).should.deep.equal([255, 0, 0, 255])
     await scatter.pixel({ x: 100, y: 50 }).should.deep.equal([0, 0, 0, 0])
+    await auditLightAndDark()
+  })
+
+  test('a new domain or a new color draws the points again', async function () {
+    class State {
+      @tracked domain: [number, number] = DOMAIN
+      @tracked color = 'rgb(255, 0, 0)'
+    }
+    const state = new State()
+    const x = new Float32Array([500])
+    const y = new Float32Array([500])
+    await render(
+      <template>
+        <Surface>
+          <h2>One point</h2>
+          <div style="width: 600px">
+            <Scatter
+              @x={{x}}
+              @y={{y}}
+              @label="One point"
+              @xDomain={{state.domain}}
+              @yDomain={{DOMAIN}}
+              @color={{state.color}}
+              @pointSize={{12}}
+            />
+          </div>
+        </Surface>
+      </template>,
+    )
+    const scatter = new ScatterHarness(ember())
+    await scatter.state.should.equal('ready')
+    await scatter.pixel({ x: 264, y: 142 }).should.deep.equal([255, 0, 0, 255])
+
+    // 500 is at 1/4 of the new domain: 132 of 528 pixels.
+    state.domain = [0, 2000]
+    await settled()
+    await scatter.xDomain.should.deep.equal([0, 2000])
+    await scatter.pixel({ x: 264, y: 142 }).should.deep.equal([0, 0, 0, 0])
+    await scatter.pixel({ x: 132, y: 142 }).should.deep.equal([255, 0, 0, 255])
+
+    state.color = 'rgb(0, 0, 255)'
+    await settled()
+    await scatter.pixel({ x: 132, y: 142 }).should.deep.equal([0, 0, 255, 255])
+    await auditLightAndDark()
+  })
+
+  test('fewer points take away the tooltip of a point that is gone', async function () {
+    class State {
+      @tracked values = new Float32Array([200, 800])
+    }
+    const state = new State()
+    const format = (value: number) => value.toFixed(0)
+    await render(
+      <template>
+        <Surface>
+          <h2>Two points</h2>
+          <div style="width: 600px">
+            <Scatter
+              @x={{state.values}}
+              @y={{state.values}}
+              @label="Two points"
+              @xDomain={{DOMAIN}}
+              @yDomain={{DOMAIN}}
+              @format={{format}}
+            />
+          </div>
+        </Surface>
+      </template>,
+    )
+    const scatter = new ScatterHarness(ember())
+    await scatter.state.should.equal('ready')
+    await scatter.tooltipAt(800, 800).should.equal('x: 800, y: 800')
+    state.values = new Float32Array([200])
+    await settled()
+    await scatter.tooltipText.should.equal(null)
+    await scatter.label.should.equal('Two points: 1 points')
+    await auditLightAndDark()
+  })
+
+  test('the tooltip follows the pointer: no point near it and a drag both hide it', async function () {
+    const x = new Float32Array([200, 800])
+    const y = new Float32Array([200, 800])
+    await render(
+      <template>
+        <Surface>
+          <h2>Two points</h2>
+          <div style="width: 600px">
+            <Scatter
+              @x={{x}}
+              @y={{y}}
+              @label="Two points"
+              @xDomain={{DOMAIN}}
+              @yDomain={{DOMAIN}}
+            />
+          </div>
+        </Surface>
+      </template>,
+    )
+    const scatter = new ScatterHarness(ember())
+    await scatter.state.should.equal('ready')
+    await scatter.hoverValue(200, 200)
+    await scatter.tooltipText.should.equal('x: 200, y: 200')
+    await scatter.hoverValue(800, 800)
+    await scatter.tooltipText.should.equal('x: 800, y: 800')
+    // No point within 24 pixels.
+    await scatter.hoverValue(500, 500)
+    await scatter.tooltipText.should.equal(null)
+    await scatter.hoverValue(200, 200)
+    await scatter.drag({ x: 264, y: 142 }, 10, 0)
+    await scatter.tooltipText.should.equal(null)
+    // After the pan, the point is 10 pixels to the right.
+    await scatter.tooltipAt(200, 200).should.equal('x: 200, y: 200')
     await auditLightAndDark()
   })
 })

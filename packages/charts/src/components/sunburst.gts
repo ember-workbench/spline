@@ -25,7 +25,7 @@ export interface SunburstSignature {
  * its value (d3-hierarchy, partition). Each arc is a mark in one roving tab stop.
  */
 export default class Sunburst extends Component<SunburstSignature> {
-  roving = new RovingFocus()
+  roving = new RovingFocus(() => this.arcs.length)
 
   get size(): number {
     return this.args.size ?? 400

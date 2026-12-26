@@ -75,6 +75,12 @@ interface Hover {
   top: number
 }
 
+/** True when the tooltip of `a` and of `b` is the same, so the chart does not render again. */
+function sameHover(a: Hover | null, b: Hover | null): boolean {
+  if (!a || !b) return a === b
+  return a.index === b.index && a.left === b.left && a.top === b.top
+}
+
 interface Tick {
   value: number
   position: number
@@ -201,13 +207,19 @@ export default class PlotChart extends Component<PlotChartSignature> {
     return `translate(${MARGIN.left},${MARGIN.top})`
   }
 
+  /** The hover, or null when new data no longer has its point (until the next draw clears it). */
+  get hovered(): Hover | null {
+    return this.hover && this.hover.index < this.count ? this.hover : null
+  }
+
   get highlight(): { cx: number; cy: number } | null {
-    if (!this.hover) return null
-    return { cx: MARGIN.left + this.hover.left, cy: MARGIN.top + this.hover.top }
+    const hover = this.hovered
+    if (!hover) return null
+    return { cx: MARGIN.left + hover.left, cy: MARGIN.top + hover.top }
   }
 
   get tooltip(): { style: SafeString; text: string } | null {
-    const hover = this.hover
+    const hover = this.hovered
     if (!hover) return null
     const x = this.args.x[hover.index]!
     const y = this.args.y[hover.index]!
@@ -219,8 +231,12 @@ export default class PlotChart extends Component<PlotChartSignature> {
 
   /** Loads the WebGL layer, draws the points, and handles the pointer on the plot. */
   plot = modifier((element: HTMLElement) => {
-    // The modifier runs again (and draws the new data) when one of these arguments changes.
+    // The modifier runs again (and draws the new data) when one of these values changes. The
+    // draw comes after the dynamic import, where Glimmer no longer tracks: it reads the domains
+    // and the color again, so read them here too.
     const { x, y, mode } = this.args
+    void this.domains
+    void this.args.color
     const pointSize = this.args.pointSize ?? 3
     const lineWidth = this.args.lineWidth ?? 1.5
     const canvas = element.querySelector('canvas')
@@ -364,21 +380,19 @@ export default class PlotChart extends Component<PlotChartSignature> {
     pointer: XY | null,
     dragging: boolean,
   ): void {
-    if (!index || !pointer || dragging) {
-      if (this.hover) this.hover = null
-      return
-    }
+    const next = index && pointer && !dragging ? this.hoverAt(index, points, pointer) : null
+    if (!sameHover(this.hover, next)) this.hover = next
+  }
+
+  private hoverAt(index: PointIndex, points: Float32Array, pointer: XY): Hover | null {
     const { x, y, zoom } = this.viewport
     const found = index.nearest((pointer.x - x) / zoom, (pointer.y - y) / zoom, HOVER_RADIUS / zoom)
-    if (found < 0) {
-      if (this.hover) this.hover = null
-      return
+    if (found < 0) return null
+    return {
+      index: found,
+      left: points[found * 2]! * zoom + x,
+      top: points[found * 2 + 1]! * zoom + y,
     }
-    const left = points[found * 2]! * zoom + x
-    const top = points[found * 2 + 1]! * zoom + y
-    const hover = this.hover
-    if (hover && hover.index === found && hover.left === left && hover.top === top) return
-    this.hover = { index: found, left, top }
   }
 
   <template>

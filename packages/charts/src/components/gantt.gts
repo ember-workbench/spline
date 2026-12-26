@@ -36,7 +36,7 @@ const mediumDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
  * a mark in one roving tab stop.
  */
 export default class Gantt extends Component<GanttSignature> {
-  roving = new RovingFocus()
+  roving = new RovingFocus(() => this.layout.bars.length)
   /** The id of the arrow marker: unique for each chart on the page. */
   marker = `${guidFor(this)}-arrow`
 

@@ -30,7 +30,7 @@ const MARGIN = 40
  * (d3-chord). The groups and then the ribbons are marks in one roving tab stop.
  */
 export default class Chord extends Component<ChordSignature> {
-  roving = new RovingFocus()
+  roving = new RovingFocus(() => this.layout.groups.length + this.layout.ribbons.length)
 
   get size(): number {
     return this.args.size ?? 400
