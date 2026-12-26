@@ -1,7 +1,13 @@
 // Ported from @xyflow/system (MIT, Copyright (c) 2019-2025 webkid GmbH), packages/system/src/changes/apply.ts @ 1.0.1.
 import type { Changeset } from '.'
 import type { EdgeBase, NodeBase } from '../types'
-import type { EdgeChange, ElementChangeType, NodeChange } from './types'
+import type {
+  DimensionChange,
+  EdgeChange,
+  ElementChangeType,
+  NodeChange,
+  PositionChange,
+} from './types'
 
 export function applyNodeChanges<NodeType extends NodeBase = NodeBase>(
   nodes: NodeType[],
@@ -17,6 +23,31 @@ export function applyEdgeChanges<EdgeType extends EdgeBase = EdgeBase>(
   return applyChanges(edges, edgeChanges, applyEdgeChange)
 }
 
+/** The element with its changes, or null when a change removes it. */
+function applyElementChanges<
+  ElementType extends NodeBase | EdgeBase,
+  ChangeType extends ElementChangeType<ElementType>,
+>(
+  element: ElementType,
+  changes: ChangeType[],
+  applyChange: (element: ElementType, change: ChangeType) => void,
+): ElementType | null {
+  let updatedElement = { ...element }
+  for (const change of changes) {
+    switch (change.type) {
+      case 'remove':
+        //remove takes prescedent
+        return null
+      case 'replace':
+        updatedElement = { ...change.item }
+        continue
+      default:
+        applyChange(updatedElement, change)
+    }
+  }
+  return updatedElement
+}
+
 function applyChanges<
   ElementType extends NodeBase | EdgeBase,
   ChangeType extends ElementChangeType<ElementType>,
@@ -30,44 +61,59 @@ function applyChanges<
   const addedElements = changes.getNewElements()
   const addedIds = new Set(addedElements.map(element => element.id))
 
-  let isPreviousElement: boolean | undefined
-  for (const elements of [previousElements, addedElements]) {
-    isPreviousElement = !isPreviousElement
+  function applyTo(element: ElementType) {
+    const elementChanges = changes.getForElement(element.id)
+    const updatedElement = elementChanges.length
+      ? applyElementChanges(element, elementChanges, applyChange)
+      : element
 
-    elementsLoop: for (const element of elements) {
-      // when we loop over the addedElements we skip elements that already exist
-      if (!isPreviousElement && !addedIds.has(element.id)) {
-        continue
-      }
-
-      const elementChanges = changes.getForElement(element.id)
-
-      if (!elementChanges.length) {
-        newElements.push(element)
-        addedIds.delete(element.id)
-        continue
-      }
-
-      let updatedElement = { ...element }
-      for (const change of elementChanges) {
-        switch (change.type) {
-          case 'remove':
-            //remove takes prescedent
-            addedIds.delete(element.id)
-            continue elementsLoop
-          case 'replace':
-            updatedElement = { ...change.item }
-            continue
-          default:
-            applyChange(updatedElement, change)
-        }
-      }
+    if (updatedElement) {
       newElements.push(updatedElement)
-      addedIds.delete(element.id)
+    }
+    addedIds.delete(element.id)
+  }
+
+  for (const element of previousElements) {
+    applyTo(element)
+  }
+
+  for (const element of addedElements) {
+    // we skip elements that already exist
+    if (addedIds.has(element.id)) {
+      applyTo(element)
     }
   }
 
   return newElements
+}
+
+function applyPositionChange(node: NodeBase, change: PositionChange) {
+  if (typeof change.position !== 'undefined') {
+    node.position = change.position
+  }
+
+  if (typeof change.dragging !== 'undefined') {
+    node.dragging = change.dragging
+  }
+}
+
+function applyDimensionChange(node: NodeBase, change: DimensionChange) {
+  if (typeof change.dimensions !== 'undefined') {
+    node.measured = {
+      ...change.dimensions,
+    }
+
+    if (change.setAttributes === true || change.setAttributes === 'width') {
+      node.width = change.dimensions.width
+    }
+    if (change.setAttributes === true || change.setAttributes === 'height') {
+      node.height = change.dimensions.height
+    }
+  }
+
+  if (typeof change.resizing === 'boolean') {
+    node.resizing = change.resizing
+  }
 }
 
 function applyNodeChange<NodeType extends NodeBase = NodeBase>(
@@ -81,35 +127,12 @@ function applyNodeChange<NodeType extends NodeBase = NodeBase>(
     }
 
     case 'position': {
-      if (typeof change.position !== 'undefined') {
-        node.position = change.position
-      }
-
-      if (typeof change.dragging !== 'undefined') {
-        node.dragging = change.dragging
-      }
-
+      applyPositionChange(node, change)
       break
     }
 
     case 'dimensions': {
-      if (typeof change.dimensions !== 'undefined') {
-        node.measured = {
-          ...change.dimensions,
-        }
-
-        if (change.setAttributes === true || change.setAttributes === 'width') {
-          node.width = change.dimensions.width
-        }
-        if (change.setAttributes === true || change.setAttributes === 'height') {
-          node.height = change.dimensions.height
-        }
-      }
-
-      if (typeof change.resizing === 'boolean') {
-        node.resizing = change.resizing
-      }
-
+      applyDimensionChange(node, change)
       break
     }
 

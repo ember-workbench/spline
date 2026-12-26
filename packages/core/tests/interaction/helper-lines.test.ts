@@ -35,6 +35,14 @@ describe('getHelperLines (WI-8)', () => {
     expect(bottoms).toEqual({ horizontal: 40, y: 20 })
   })
 
+  it('finds no line for a coordinate that is not a number, and still finds the other one', () => {
+    expect(getHelperLines(box(NaN, 3), [box(100, 0)], 5)).toEqual({ horizontal: 0, y: 0 })
+    expect(getHelperLines(box(103, 200), [box(NaN, 0), box(100, 0)], 5)).toEqual({
+      vertical: 100,
+      x: 100,
+    })
+  })
+
   it('uses the nearest line when two lines are in the threshold', () => {
     const lines = getHelperLines(box(104, 0), [box(100, 300), box(103, 600)], 5)
     expect(lines).toEqual({ vertical: 103, x: 103 })

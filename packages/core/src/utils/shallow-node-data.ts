@@ -3,6 +3,9 @@ import { type NodeBase } from '../types'
 
 type NodeData = Pick<NodeBase, 'id' | 'type' | 'data'>
 
+const isSameNodeData = (a: NodeData, b: NodeData) =>
+  a.id === b.id && a.type === b.type && Object.is(a.data, b.data)
+
 export function shallowNodeData(a: NodeData | NodeData[] | null, b: NodeData | NodeData[] | null) {
   if (a === null || b === null) {
     return false
@@ -15,11 +18,5 @@ export function shallowNodeData(a: NodeData | NodeData[] | null, b: NodeData | N
     return false
   }
 
-  for (let i = 0; i < _a.length; i++) {
-    if (_a[i].id !== _b[i].id || _a[i].type !== _b[i].type || !Object.is(_a[i].data, _b[i].data)) {
-      return false
-    }
-  }
-
-  return true
+  return _a.every((node, i) => isSameNodeData(node, _b[i]))
 }

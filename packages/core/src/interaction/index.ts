@@ -23,19 +23,22 @@ function align(
   others: readonly (readonly [number, number])[],
   threshold: number,
 ): { line: number; start: number } | null {
-  let best: { line: number; start: number; distance: number } | null = null
   // The three anchors of the moving box: start, center and end, with their offset from start.
   const anchors = [0, size / 2, size]
-  for (const [otherStart, otherSize] of others) {
-    for (const line of [otherStart, otherStart + otherSize / 2, otherStart + otherSize]) {
-      for (const offset of anchors) {
-        const distance = Math.abs(start + offset - line)
-        if (distance <= threshold && (!best || distance < best.distance))
-          best = { line, start: line - offset, distance }
+  let best: { line: number; start: number } | null = null
+  let bestDistance = Infinity
+  const lines = others.flatMap(([from, length]) => [from, from + length / 2, from + length])
+  for (const line of lines) {
+    for (const offset of anchors) {
+      const distance = Math.abs(start + offset - line)
+      // A distance that is not a number fails the two tests.
+      if (distance <= threshold && distance < bestDistance) {
+        best = { line, start: line - offset }
+        bestDistance = distance
       }
     }
   }
-  return best && { line: best.line, start: best.start }
+  return best
 }
 
 /**

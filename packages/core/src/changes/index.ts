@@ -216,23 +216,24 @@ export class Changeset<
    * ```
    */
   getByType<T extends ChangeType['type']>(changeType: T): ChangeOfType<ChangeType, T>[] {
-    if (this.changeTypes[changeType]) {
-      // Optimized path for add changes
-      if (changeType === 'add') {
-        return Array.from(this.addChanges.values()) as unknown as ChangeOfType<ChangeType, T>[]
-      }
+    if (!this.changeTypes[changeType]) {
+      return []
+    }
 
-      const changesOfType: ChangeOfType<ChangeType, T>[] = []
-      for (const changes of this.changeMap.values()) {
-        for (const change of changes) {
-          if (change.type === changeType) {
-            changesOfType.push(change as ChangeOfType<ChangeType, T>)
-          }
+    // Optimized path for add changes
+    if (changeType === 'add') {
+      return Array.from(this.addChanges.values()) as unknown as ChangeOfType<ChangeType, T>[]
+    }
+
+    const changesOfType: ChangeOfType<ChangeType, T>[] = []
+    for (const changes of this.changeMap.values()) {
+      for (const change of changes) {
+        if (change.type === changeType) {
+          changesOfType.push(change as ChangeOfType<ChangeType, T>)
         }
       }
-      return changesOfType
     }
-    return []
+    return changesOfType
   }
 
   /**

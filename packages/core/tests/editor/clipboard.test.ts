@@ -44,4 +44,18 @@ describe('copy and paste (FR-6)', () => {
     expect(pasted.nodes[1]!.position).toEqual({ x: 10, y: 10 })
     expect(pasted.nodes[1]!.parentId).toBe(pasted.nodes[0]!.id)
   })
+
+  it('gives new ids to the edges of each paste', () => {
+    const node = (id: string) => ({ id, data: {}, position: { x: 0, y: 0 } })
+    const data = { nodes: [node('a'), node('b')], edges: [{ id: 'e', source: 'a', target: 'b' }] }
+    const taken = new Set(['a', 'b', 'e'])
+    for (let i = 0; i < 3; i++) {
+      const pasted = pasteElements(data, { x: 0, y: 0 }, taken)
+      for (const { id } of [...pasted.nodes, ...pasted.edges]) {
+        expect(taken.has(id)).toBe(false)
+        taken.add(id)
+      }
+    }
+    expect(taken.size).toBe(12)
+  })
 })

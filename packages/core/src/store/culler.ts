@@ -133,21 +133,20 @@ export function cullNodes(
   shapes: ShapeCache,
   pinned?: ReadonlySet<string>,
 ): string[] {
-  const right = view.x + view.width
-  const bottom = view.y + view.height
   const ids: string[] = []
   for (const node of nodeLookup.values()) {
     if (node.hidden) continue
-    if (node.selected || node.dragging || pinned?.has(node.id)) {
-      ids.push(node.id)
-      continue
-    }
-    const { x, y } = node.internals.positionAbsolute
-    if (x > right || y > bottom) continue
-    if (x + shapes.width(node) < view.x || y + shapes.height(node) < view.y) continue
-    ids.push(node.id)
+    const isPinned = node.selected || node.dragging || pinned?.has(node.id)
+    if (isPinned || nodeMeets(node, view, shapes)) ids.push(node.id)
   }
   return ids
+}
+
+/** True when the box of a node meets `view`. */
+function nodeMeets(node: InternalNodeBase, view: Rect, shapes: ShapeCache): boolean {
+  const { x, y } = node.internals.positionAbsolute
+  if (x > view.x + view.width || y > view.y + view.height) return false
+  return !(x + shapes.width(node) < view.x || y + shapes.height(node) < view.y)
 }
 
 /**
@@ -161,21 +160,32 @@ export function cullEdges(
   view: Rect,
   shapes: ShapeCache,
 ): string[] {
-  const right = view.x + view.width
-  const bottom = view.y + view.height
   const ids: string[] = []
   for (const edge of edges) {
     const source = nodeLookup.get(edge.source)
     const target = nodeLookup.get(edge.target)
-    if (!source || !target || source.hidden || target.hidden) continue
-    if (!shapes.placeable(source) || !shapes.placeable(target)) continue
-    const a = source.internals.positionAbsolute
-    const b = target.internals.positionAbsolute
-    if (Math.min(a.x, b.x) > right || Math.min(a.y, b.y) > bottom) continue
-    const x2 = Math.max(a.x + shapes.width(source), b.x + shapes.width(target))
-    const y2 = Math.max(a.y + shapes.height(source), b.y + shapes.height(target))
-    if (x2 < view.x || y2 < view.y) continue
-    ids.push(edge.id)
+    if (!source || !target || !canDraw(source, shapes) || !canDraw(target, shapes)) continue
+    if (edgeMeets(source, target, view, shapes)) ids.push(edge.id)
   }
   return ids
+}
+
+/** True for a node with handles that is not hidden: an edge can go to it. */
+const canDraw = (node: InternalNodeBase, shapes: ShapeCache) =>
+  !node.hidden && shapes.placeable(node)
+
+/** True when the box around the two nodes of an edge meets `view`. */
+function edgeMeets(
+  source: InternalNodeBase,
+  target: InternalNodeBase,
+  view: Rect,
+  shapes: ShapeCache,
+): boolean {
+  const a = source.internals.positionAbsolute
+  const b = target.internals.positionAbsolute
+  if (Math.min(a.x, b.x) > view.x + view.width) return false
+  if (Math.min(a.y, b.y) > view.y + view.height) return false
+  const x2 = Math.max(a.x + shapes.width(source), b.x + shapes.width(target))
+  const y2 = Math.max(a.y + shapes.height(source), b.y + shapes.height(target))
+  return !(x2 < view.x || y2 < view.y)
 }

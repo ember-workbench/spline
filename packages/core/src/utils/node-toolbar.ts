@@ -1,6 +1,7 @@
 // Ported from @xyflow/system (MIT, Copyright (c) 2019-2025 webkid GmbH), packages/system/src/utils/node-toolbar.ts @ 1.0.1.
 import { Position, type Rect, type Viewport, type Align } from '../'
 
+// skillsaw-exempt CQ-PARAM: an exported function of the port, with the parameters of upstream
 export function getNodeToolbarTransform(
   nodeRect: Rect,
   viewport: Viewport,
@@ -8,45 +9,38 @@ export function getNodeToolbarTransform(
   offset: number,
   align: Align,
 ): string {
-  let alignmentOffset = 0.5
+  const alignmentOffset = getAlignmentOffset(align)
+  const { x, y, width, height } = nodeRect
+  const { zoom } = viewport
 
-  if (align === 'start') {
-    alignmentOffset = 0
-  } else if (align === 'end') {
-    alignmentOffset = 1
-  }
-
-  /*
-   * position === Position.Top
-   * we set the x any y position of the toolbar based on the nodes position
-   */
-  let pos = [
-    (nodeRect.x + nodeRect.width * alignmentOffset) * viewport.zoom + viewport.x,
-    nodeRect.y * viewport.zoom + viewport.y - offset,
-  ]
+  // we set the x any y position of the toolbar based on the nodes position
+  const alignedX = (x + width * alignmentOffset) * zoom + viewport.x
+  const alignedY = (y + height * alignmentOffset) * zoom + viewport.y
   // and than shift it based on the alignment. The shift values are in %.
-  let shift = [-100 * alignmentOffset, -100]
+  const shift = -100 * alignmentOffset
 
   switch (position) {
     case Position.Right:
-      pos = [
-        (nodeRect.x + nodeRect.width) * viewport.zoom + viewport.x + offset,
-        (nodeRect.y + nodeRect.height * alignmentOffset) * viewport.zoom + viewport.y,
-      ]
-      shift = [0, -100 * alignmentOffset]
-      break
+      return toTransform([(x + width) * zoom + viewport.x + offset, alignedY], [0, shift])
     case Position.Bottom:
-      pos[1] = (nodeRect.y + nodeRect.height) * viewport.zoom + viewport.y + offset
-      shift[1] = 0
-      break
+      return toTransform([alignedX, (y + height) * zoom + viewport.y + offset], [shift, 0])
     case Position.Left:
-      pos = [
-        nodeRect.x * viewport.zoom + viewport.x - offset,
-        (nodeRect.y + nodeRect.height * alignmentOffset) * viewport.zoom + viewport.y,
-      ]
-      shift = [-100, -100 * alignmentOffset]
-      break
+      return toTransform([x * zoom + viewport.x - offset, alignedY], [-100, shift])
+    default:
+      return toTransform([alignedX, y * zoom + viewport.y - offset], [shift, -100])
   }
-
-  return `translate(${pos[0]}px, ${pos[1]}px) translate(${shift[0]}%, ${shift[1]}%)`
 }
+
+function getAlignmentOffset(align: Align): number {
+  switch (align) {
+    case 'start':
+      return 0
+    case 'end':
+      return 1
+    default:
+      return 0.5
+  }
+}
+
+const toTransform = (pos: [number, number], shift: [number, number]) =>
+  `translate(${pos[0]}px, ${pos[1]}px) translate(${shift[0]}%, ${shift[1]}%)`

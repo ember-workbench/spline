@@ -1,6 +1,7 @@
 // Spline: the pure parts of the editor (WI-10, WI-11, WI-12). They are not in @xyflow/system.
 import type { EdgeBase, NodeBase, Rect, XYPosition } from '../types'
 import type { EdgeChange, NodeChange } from '../changes/types'
+import { getNodeDimensions } from '../utils/general'
 
 type Item = { id: string }
 
@@ -31,17 +32,20 @@ export function diffElements<T extends Item>(
       return
     }
     if (old === item) return
-    let next = item
-    if (keep.length > 0) {
-      next = { ...item }
-      for (const key of keep) {
-        if (key in old) next[key] = old[key]
-        else delete next[key]
-      }
-    }
-    changes.push({ type: 'replace', id: item.id, item: next })
+    changes.push({ type: 'replace', id: item.id, item: keepFields(item, old, keep) })
   })
   return changes
+}
+
+/** `item` with the fields of `keep` as they are in `old`. With no field, `item` itself. */
+function keepFields<T extends Item>(item: T, old: T, keep: readonly (keyof T & string)[]): T {
+  if (keep.length === 0) return item
+  const next = { ...item }
+  for (const key of keep) {
+    if (key in old) next[key] = old[key]
+    else delete next[key]
+  }
+  return next
 }
 
 /** The fields that undo and redo keep from the current flow. */
@@ -138,6 +142,16 @@ export class FlowHistory<
 /** A direction of an arrow key. */
 export type Direction = 'left' | 'right' | 'up' | 'down'
 
+/** The distance of a move by `dx`, `dy` for an arrow key. Infinity for a move the other way. */
+function scoreOf(dx: number, dy: number, direction: Direction): number {
+  const isHorizontal = direction === 'left' || direction === 'right'
+  const isBack = direction === 'left' || direction === 'up'
+  const move = isHorizontal ? dx : dy
+  const along = isBack ? -move : move
+  const across = Math.abs(isHorizontal ? dy : dx)
+  return along <= 0 ? Infinity : along + 2 * across
+}
+
 /**
  * The id of the nearest box in `direction` from `from` (FR-13), or null. The distance counts
  * the move off the line of the key twice, so a box in line wins over a nearer box on a
@@ -155,11 +169,7 @@ export function nearestInDirection(
   for (const [id, box] of boxes) {
     const dx = box.x + box.width / 2 - cx
     const dy = box.y + box.height / 2 - cy
-    const along =
-      direction === 'right' ? dx : direction === 'left' ? -dx : direction === 'down' ? dy : -dy
-    const across = direction === 'right' || direction === 'left' ? Math.abs(dy) : Math.abs(dx)
-    if (along <= 0) continue
-    const score = along + 2 * across
+    const score = scoreOf(dx, dy, direction)
     if (score < bestScore) {
       bestScore = score
       best = id
@@ -236,10 +246,9 @@ export function pasteElements<NodeType extends NodeBase, EdgeType extends EdgeBa
     delete copy.measured
     return copy
   })
-  const edgeIds = new Set<string>()
   const edges = data.edges.map(edge => ({
     ...edge,
-    id: uniqueId(edge.id, edgeIds),
+    id: uniqueId(edge.id, used),
     source: ids.get(edge.source)!,
     target: ids.get(edge.target)!,
     selected: false,
@@ -249,10 +258,16 @@ export function pasteElements<NodeType extends NodeBase, EdgeType extends EdgeBa
 
 /** The width and the height of a node for the editor: measured, given, or initial. */
 export function editorSize(node: NodeBase): { width: number; height: number } {
-  return {
-    width: node.measured?.width ?? node.width ?? node.initialWidth ?? 0,
-    height: node.measured?.height ?? node.height ?? node.initialHeight ?? 0,
-  }
+  return getNodeDimensions(node)
+}
+
+/** The box around nodes with the same parent, with `padding` on each side. */
+function boxAround(nodes: readonly NodeBase[], padding: number): Rect {
+  const x = Math.min(...nodes.map(node => node.position.x)) - padding
+  const y = Math.min(...nodes.map(node => node.position.y)) - padding
+  const right = Math.max(...nodes.map(node => node.position.x + editorSize(node).width)) + padding
+  const bottom = Math.max(...nodes.map(node => node.position.y + editorSize(node).height)) + padding
+  return { x, y, width: right - x, height: bottom - y }
 }
 
 /**
@@ -260,6 +275,7 @@ export function editorSize(node: NodeBase): { width: number; height: number } {
  * child, around the children with `padding`, and the children get positions relative to it. The
  * nodes must have the same parent, or none.
  */
+// skillsaw-exempt CQ-PARAM: a public function, and the last two parameters are optional
 export function groupNodes<NodeType extends NodeBase>(
   nodes: readonly NodeType[],
   ids: readonly string[],
@@ -271,37 +287,36 @@ export function groupNodes<NodeType extends NodeBase>(
   const children = nodes.filter(node => members.has(node.id))
   if (children.length === 0) return [...nodes]
   const parentId = children[0]!.parentId
-  const x = Math.min(...children.map(node => node.position.x)) - padding
-  const y = Math.min(...children.map(node => node.position.y)) - padding
-  const right =
-    Math.max(...children.map(node => node.position.x + editorSize(node).width)) + padding
-  const bottom =
-    Math.max(...children.map(node => node.position.y + editorSize(node).height)) + padding
+  const { x, y, width, height } = boxAround(children, padding)
   const group = {
     id: groupId,
     type: 'group',
     position: { x, y },
     data: {},
-    width: right - x,
-    height: bottom - y,
+    width,
+    height,
     ...(parentId ? { parentId } : {}),
     ...extra,
   } as NodeType
-  const result: NodeType[] = []
-  for (const node of nodes) {
-    if (!members.has(node.id)) {
-      result.push(node)
-      continue
-    }
-    if (!result.includes(group)) result.push(group)
-    result.push({
-      ...node,
-      parentId: groupId,
-      position: { x: node.position.x - x, y: node.position.y - y },
-      selected: false,
-    })
+  const first = nodes.indexOf(children[0]!)
+  return nodes.flatMap((node, index) => {
+    if (!members.has(node.id)) return [node]
+    const position = { x: node.position.x - x, y: node.position.y - y }
+    const child = { ...node, parentId: groupId, position, selected: false }
+    return index === first ? [group, child] : [child]
+  })
+}
+
+/** The outermost collapsed group around a node, or null. A cycle of parents ends the walk. */
+function outerCollapsed(node: NodeBase, byId: ReadonlyMap<string, NodeBase>): string | null {
+  const parentOf = ({ parentId }: NodeBase) => (parentId ? byId.get(parentId) : undefined)
+  let outer: string | null = null
+  const seen = new Set<string>()
+  for (let parent = parentOf(node); parent && !seen.has(parent.id); parent = parentOf(parent)) {
+    seen.add(parent.id)
+    if (parent.data?.['collapsed'] === true) outer = parent.id
   }
-  return result
+  return outer
 }
 
 /**
@@ -314,14 +329,7 @@ export function collapsedAncestors(nodes: Iterable<NodeBase>): Map<string, strin
   for (const node of nodes) byId.set(node.id, node)
   const result = new Map<string, string>()
   for (const node of byId.values()) {
-    let outer: string | null = null
-    let parent = node.parentId ? byId.get(node.parentId) : undefined
-    const seen = new Set<string>()
-    while (parent && !seen.has(parent.id)) {
-      seen.add(parent.id)
-      if (parent.data?.['collapsed'] === true) outer = parent.id
-      parent = parent.parentId ? byId.get(parent.parentId) : undefined
-    }
+    const outer = outerCollapsed(node, byId)
     if (outer) result.set(node.id, outer)
   }
   return result
