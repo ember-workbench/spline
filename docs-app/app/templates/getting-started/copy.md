@@ -4,6 +4,9 @@ Use the components from npm, or copy their source into your app and own it. The
 `@spline-ts/cli` package copies a component, as the `add` command of shadcn/ui does. Its
 command is `spline`.
 
+**Not on npm yet.** The `@spline-ts/cli` package comes with the next release of Spline. Until then, `npx` cannot
+find it.
+
 ```bash
 npx @spline-ts/cli add default-node
 ```
