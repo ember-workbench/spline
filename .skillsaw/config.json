@@ -3,5 +3,11 @@
     "name": "Spline",
     "accent": "#db2777",
     "accentDark": "#f472b6"
+  },
+  "quality": {
+    "gate": {
+      "min": 95,
+      "margin": 1
+    }
   }
 }
