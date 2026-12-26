@@ -19,6 +19,8 @@ describe('svgSize', () => {
 
   it('throws for a text with no size', () => {
     expect(() => svgSize('<svg></svg>')).toThrow(/size/)
+    expect(() => svgSize('<svg width="10" viewBox="0 0 30"></svg>')).toThrow(/size/)
+    expect(() => svgSize('<svg width="50%" height="9" viewBox="0 0 x 20"></svg>')).toThrow(/size/)
   })
 })
 

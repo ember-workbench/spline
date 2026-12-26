@@ -68,6 +68,79 @@ describe('importElkJson', () => {
     ])
   })
 
+  it('reads a primitive edge, with its ports, and a port that has the id of a node', () => {
+    const { edges } = importElkJson({
+      id: 'root',
+      children: [{ id: 'a', ports: [{ id: 'b' }, { id: 'a:' }, { id: 'long' }] }, { id: 'b' }],
+      edges: [
+        { id: 'p', source: 'a', target: 'b', sourcePort: 'a:out', targetPort: 'in' },
+        { id: 'q', sources: ['a:'], targets: ['long'] },
+        { id: 'r', sources: ['a'], targets: ['b'] },
+      ] as never,
+    })
+    expect(edges).toStrictEqual([
+      { id: 'p', source: 'a', target: 'b', sourceHandle: 'out', targetHandle: 'in' },
+      { id: 'q', source: 'a', target: 'a', sourceHandle: 'a:', targetHandle: 'long' },
+      { id: 'r', source: 'a', target: 'b' },
+    ])
+  })
+
+  it('gives an absent field to no node, and places a node with only x or y', () => {
+    const { nodes, edges } = importElkJson({
+      id: 'root',
+      children: [{ id: 'a', x: 5 }, { id: 'b', y: 6 }, { id: 'c' }],
+      edges: [
+        { id: 'none', sources: [], targets: ['a'] },
+        { id: 'half', sources: ['a', 'b'], targets: ['c'] },
+        { id: 'two', sources: ['a', 'b'], targets: ['c', 'a'] },
+      ],
+    })
+    expect(nodes).toStrictEqual([
+      { id: 'a', position: { x: 5, y: 0 }, data: { label: '' } },
+      { id: 'b', position: { x: 0, y: 6 }, data: { label: '' } },
+      { id: 'c', position: { x: 0, y: 0 }, unplaced: true, data: { label: '' } },
+    ])
+    expect(edges.map(edge => edge.id)).toEqual([
+      'half-0',
+      'half-1',
+      'two-0',
+      'two-1',
+      'two-2',
+      'two-3',
+    ])
+  })
+
+  it('names the first bad value of the graph', () => {
+    const pathOf = (graph: object): string | undefined => {
+      try {
+        importElkJson({ id: 'root', ...graph })
+        return undefined
+      } catch (error) {
+        return (error as ParseError).path
+      }
+    }
+    const child = (fields: object) => ({ children: [{ id: 'a', ...fields }] })
+    expect(pathOf(child({ id: 1, x: 'x' }))).toBe('children[0].id')
+    expect(pathOf(child({ x: 'x', y: 'y' }))).toBe('children[0].x')
+    expect(pathOf(child({ y: 'y', width: 'w' }))).toBe('children[0].y')
+    expect(pathOf(child({ width: 'w', height: 'h' }))).toBe('children[0].width')
+    expect(pathOf(child({ height: 'h', labels: 1 }))).toBe('children[0].height')
+    expect(pathOf(child({ labels: [{ text: 1 }], ports: 1 }))).toBe('children[0].labels[0].text')
+    expect(pathOf(child({ ports: [{}], edges: 1 }))).toBe('children[0].ports[0].id')
+    expect(pathOf(child({ edges: [1], children: 1 }))).toBe('children[0].edges[0]')
+    expect(pathOf(child({ children: [{}] }))).toBe('children[0].children[0].id')
+    expect(pathOf({ edges: [1], children: 1 })).toBe('edges[0]')
+    const edge = (fields: object) => ({ edges: [{ id: 'e', sources: [], targets: [], ...fields }] })
+    expect(pathOf(edge({ id: 1, sources: 1 }))).toBe('edges[0].id')
+    expect(pathOf(edge({ sources: [1], targets: 1 }))).toBe('edges[0].sources[0]')
+    expect(pathOf(edge({ sources: undefined, targets: 1 }))).toBe('edges[0].sources')
+    expect(pathOf(edge({ sources: undefined, source: 1 }))).toBe('edges[0].source')
+    expect(pathOf(edge({ targets: 1, labels: 1 }))).toBe('edges[0].targets')
+    expect(pathOf(edge({ labels: 1, sourcePort: 1 }))).toBe('edges[0].labels')
+    expect(pathOf(edge({ sourcePort: 1, targetPort: 1 }))).toBe('edges[0].sourcePort')
+    expect(pathOf(edge({ targetPort: 1 }))).toBe('edges[0].targetPort')
+  })
+
   it('splits a hyperedge into one edge for each pair', () => {
     const result = importElkJson({
       id: 'root',
@@ -108,6 +181,55 @@ describe('importElkJson', () => {
 })
 
 describe('exportElkJson', () => {
+  it('writes only the fields that a node has, and the options of the root', () => {
+    const position = { x: 1, y: 2 }
+    const graph = exportElkJson(
+      [
+        { id: 'a', position, data: {} },
+        { id: 'b', position, measured: { width: 3, height: 4 }, data: { label: '' } },
+        { id: 'c', position, width: 5, measured: { width: 3, height: 4 }, data: { label: 'C' } },
+        { id: 'd', position, parentId: 'gone', data: {} },
+      ],
+      [
+        { id: 'e', source: 'a', target: 'b', sourceHandle: 'h', targetHandle: null },
+        { id: 'f', source: 'a', target: 'x', sourceHandle: 'h', targetHandle: 'i' },
+        { id: 'g', source: 'c', target: 'a', data: { label: '' } },
+      ],
+      { rootId: 'top', layoutOptions: { 'elk.direction': 'DOWN' } },
+    )
+    expect(graph).toStrictEqual({
+      id: 'top',
+      layoutOptions: { 'elk.direction': 'DOWN' },
+      children: [
+        { id: 'a', x: 1, y: 2, ports: [{ id: 'a:h' }] },
+        { id: 'b', x: 1, y: 2, width: 3, height: 4 },
+        { id: 'c', x: 1, y: 2, width: 5, height: 4, labels: [{ text: 'C' }] },
+        { id: 'd', x: 1, y: 2 },
+      ],
+      edges: [
+        { id: 'e', sources: ['a:h'], targets: ['b'] },
+        { id: 'f', sources: ['a:h'], targets: ['x:i'] },
+        { id: 'g', sources: ['c'], targets: ['a'], labels: [{ text: '' }] },
+      ],
+    })
+    expect(exportElkJson([], [])).toStrictEqual({ id: 'root', children: [] })
+  })
+
+  it('keeps each node of a cycle of parents', () => {
+    const position = { x: 0, y: 0 }
+    const graph = exportElkJson(
+      [
+        { id: 'a', parentId: 'b', position, data: {} },
+        { id: 'b', parentId: 'a', position, data: {} },
+      ],
+      [{ id: 'e', source: 'a', target: 'b' }],
+    )
+    expect(graph.children).toStrictEqual([
+      { id: 'b', x: 0, y: 0, children: [{ id: 'a', x: 0, y: 0 }] },
+    ])
+    expect(graph.edges).toHaveLength(1)
+  })
+
   it('nests the children, and puts each edge in the common parent', () => {
     const nodes: ImportedNode[] = [
       { id: 'g', position: { x: 0, y: 0 }, width: 300, height: 200, data: { label: 'G' } },

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
+import { Position } from '@spline-ts/core'
 import { exportSvg, type ImportedEdge, type ImportedNode } from '@spline-ts/io'
 
 function parseSvg(svg: string): Document {
@@ -58,7 +59,7 @@ describe('exportSvg', () => {
       'M 50,40L 50,200',
     )
     const step = parseSvg(exportSvg(nodes, edges, { edgePath: 'smoothstep' }))
-    expect(step.querySelector('[data-edge-id="a-b"] path')?.getAttribute('d')).toMatch(/^M/)
+    expect(step.querySelector('[data-edge-id="a-b"] path')?.getAttribute('d')).toBe('M50 40L50 200')
   })
 
   it('places the children of a group at the absolute position', () => {
@@ -108,6 +109,120 @@ describe('exportSvg', () => {
       expect(() => exportSvg(nodes, [], { nodeSvg: () => fragment })).toThrow(/unsafe/)
     }
   })
+
+  it('refuses an animation of a link from nodeSvg', () => {
+    const names = ['href', 'xlink:href', ' HREF ', 'hr&#101;f', '&#x68;ref', '&#104ref']
+    for (const name of [...names, 'é:href', 'xlink&colon;href'])
+      for (const tag of ['animate', 'set'])
+        expect(() =>
+          exportSvg(nodes, [], {
+            nodeSvg: () =>
+              `<a href="#a"><${tag} attributeName="${name}" to="java&#115;cript:alert(1)"/></a>`,
+          }),
+        ).toThrow(/unsafe/)
+    // Another animation, and an escaped text, are safe.
+    const safe = '<rect><animate attributeName="x" to="5"/></rect><text>&#60;b&#62;</text>'
+    expect(exportSvg(nodes, [], { nodeSvg: () => safe })).toContain(safe)
+  })
+
+  /** Exports the first node with this SVG. */
+  const draw = (fragment: string) => exportSvg(nodes, [], { nodeSvg: () => fragment })
+
+  // XML permits each of these in a name.
+  const prefixes = ['a', 'a.b-c', 'é', 'aéb', '中', '\u{1F600}', 'a·b', 'a\u1680b', '\ufeffa']
+
+  it.each(prefixes)('refuses each unsafe element with the prefix %j', prefix => {
+    const names = ['script', 'foreignObject', 'iframe', 'embed', 'object', 'handler', 'listener']
+    for (const name of [...names, 'SCRIPT']) {
+      expect(() => draw(`<${prefix}:${name} xmlns:${prefix}="urn:x"/>`)).toThrow(/unsafe/)
+      expect(() => draw(`<g></${prefix}:${name}>`)).toThrow(/unsafe/)
+    }
+    const safe = `<${prefix}:rect/><g ${prefix}:object="1" script="2"/>`
+    expect(draw(safe)).toContain(safe)
+  })
+
+  it.each(prefixes)('refuses an animation of a link with the prefix %j', prefix => {
+    const references = [...prefix].map(char => `&#${char.codePointAt(0)};`).join('')
+    for (const name of [`${prefix}:href`, `${references}:href`, `${references}&#58;hr&#x65;f`])
+      for (const value of [`"${name}"`, `'${name}'`, `"\n${name} "`, name])
+        for (const equals of ['=', ' = ', '\n=\t'])
+          expect(() => draw(`<set attributeName${equals}${value} to="#a"/>`)).toThrow(/unsafe/)
+  })
+
+  it('refuses an animation of a link with white space before the name', () => {
+    const spaces = [' ', '\t\n', '&Tab;&#32;', '&NewLine; ', '&#9;&#x20;', '&#32;&Tab; &#10;']
+    for (const space of spaces)
+      for (const value of [`"${space}href"`, `'${space}xlink&colon;href'`, `${space}href`])
+        expect(() => draw(`<set attributeName=${value} to="#a"/>`)).toThrow(/unsafe/)
+    for (const name of ['x', 'transform', 'hrefs', '&#104;eight'])
+      expect(draw(`<set attributeName="${name}" to="1"/>`)).toContain(name)
+    // The name of a different attribute is not in the value.
+    expect(draw(`<g attributeName="x" data-a='href'/>`)).toContain('data-a')
+  })
+
+  it('refuses each form of a script URL in an attribute', () => {
+    const urls = [
+      'javascript:x',
+      ' VBScript:x',
+      '&#106;avascript:x',
+      'java&#x73;cript&#58;x',
+      'javascript&colon;x',
+      'java&#10;script:x',
+      'java&Tab;scr&NewLine;ipt:x',
+      '&#13;j\tavascript:x',
+      '#a;java&#115;cript:x',
+    ]
+    for (const url of urls)
+      for (const value of [`"${url}"`, `'${url}'`])
+        for (const equals of ['=', ' = ', '\n=\t'])
+          expect(() => draw(`<a action${equals}${value}/>`)).toThrow(/unsafe/)
+    expect(() => draw('<a action=java&#115;cript:x />')).toThrow(/unsafe/)
+    // A text is not a URL, and neither is a different scheme.
+    const safe =
+      '<a action="java&#115;cripts:x"/><text>It is Java&#115;cript: a &quot;b&quot;</text>'
+    expect(draw(safe)).toContain(safe)
+  })
+
+  it('permits only a link to a place in the document', () => {
+    for (const href of ['"#a"', "'#a'", '" #a"', "'\t#a'"])
+      expect(draw(`<use href=${href}/>`)).toContain(href)
+    for (const href of ['"a.svg#a"', '"\ufeff#a"', '"\u1680#a"', '"\u00a0#a"', '"&#35;a"', '#a'])
+      expect(() => draw(`<use href=${href}/>`)).toThrow(/unsafe/)
+  })
+
+  it('reads a long text from nodeSvg in a short time', () => {
+    const long = 40_000
+    const texts = [
+      `attributeName=${' '.repeat(long)}`,
+      `attributeName${' '.repeat(long)}`,
+      `attributeName="${' '.repeat(long)}`,
+      `attributeName=${'\u1680'.repeat(long)}`,
+      'attributeName='.repeat(long),
+      'attributeName="'.repeat(long),
+      `<${' '.repeat(long)}`,
+      `<${'\u1680'.repeat(long)}`,
+      `<${'/ '.repeat(long)}`,
+      `<${'a:'.repeat(long)}`,
+      `href${' '.repeat(long)}`,
+      `href="${' '.repeat(long)}#`,
+      `/on${'a'.repeat(long)}`,
+      `javascript${' '.repeat(long)}`,
+      '&#1'.repeat(long),
+      '='.repeat(long),
+      `=${' '.repeat(long)}`,
+      '="'.repeat(long),
+      `=${'a'.repeat(long)}`,
+    ]
+    for (const text of texts) {
+      const start = performance.now()
+      try {
+        draw(text)
+      } catch {
+        // Only the time counts here.
+      }
+      expect(performance.now() - start, text.slice(0, 20)).toBeLessThan(500)
+    }
+  }, 120_000)
 
   it('writes no script, no event attribute and no foreignObject for hostile labels', () => {
     const hostile = [
@@ -166,5 +281,101 @@ describe('exportSvg', () => {
   it('writes an empty SVG for an empty flow', () => {
     const doc = parseSvg(exportSvg([], []))
     expect(doc.documentElement.getAttribute('viewBox')).toBe('0 0 0 0')
+  })
+
+  it('writes the whole SVG of a flow with each kind of node and edge', () => {
+    const size = { width: 100, height: 40 }
+    const flow: ImportedNode[] = [
+      { id: 'c', parentId: 'p', position: { x: 10.123, y: 20.456 }, data: { label: 'two\nlines' } },
+      { id: 'p', position: { x: 100, y: 15 }, width: 200, height: 120, data: { label: 'Parent' } },
+      {
+        id: 's',
+        type: 'x"y',
+        position: { x: -30, y: 300 },
+        ...size,
+        sourcePosition: Position.Right,
+        targetPosition: Position.Left,
+        data: { label: 7 as never },
+      },
+      { id: 'hidden', position: { x: -999, y: -999 }, ...size, hidden: true, data: {} },
+    ]
+    const links: ImportedEdge[] = [
+      { id: 'c-s', source: 'c', target: 's' },
+      { id: 's-c', source: 's', target: 'c', data: { label: 'back' } },
+      { id: 'gone', source: 's', target: 'nowhere' },
+      { id: 'none', source: 'nowhere', target: 's' },
+      { id: 'off', source: 'c', target: 's', hidden: true },
+      { id: 'to-hidden', source: 'c', target: 'hidden' },
+    ]
+    expect(
+      exportSvg(flow, links, { padding: 5, title: 'A & B', background: '#fff', direction: 'RL' })
+        .replaceAll('><', '>\n<')
+        .split('\n'),
+    ).toMatchInlineSnapshot(`
+      [
+        "<svg xmlns="http://www.w3.org/2000/svg" width="340" height="335" viewBox="-35 10 340 335" font-family="system-ui, sans-serif" font-size="14">",
+        "<title>A &amp; B</title>",
+        "<defs>",
+        "<marker id="spline-arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">",
+        "<path d="M0,0 L10,5 L0,10 z" fill="#64748b"/>",
+        "</marker>",
+        "</defs>",
+        "<rect x="-35" y="10" width="340" height="335" fill="#fff"/>",
+        "<g data-node-id="p" transform="translate(100,15)">",
+        "<rect width="200" height="120" rx="8" fill="#f8fafc" fill-opacity="0.6" stroke="#94a3b8" stroke-dasharray="4 3"/>",
+        "<text x="10" y="18" fill="#334155">",
+        "<tspan x="10" dy="0em">Parent</tspan>",
+        "</text>",
+        "</g>",
+        "<g data-edge-id="c-s">",
+        "<path d="M110.123,55.456 C40.06150000000001,55.456 -103.98347577331035,320 -30,320" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#spline-arrow)"/>",
+        "</g>",
+        "<g data-edge-id="s-c">",
+        "<path d="M70,320 C165.0615,320 346.3011856823407,55.456 260.123,55.456" fill="none" stroke="#64748b" stroke-width="1.5" marker-end="url(#spline-arrow)"/>",
+        "<text x="233.03" y="187.73" text-anchor="middle" dominant-baseline="central" fill="#0f172a" stroke="#ffffff" stroke-width="4" paint-order="stroke">",
+        "<tspan x="233.03" dy="0em">back</tspan>",
+        "</text>",
+        "</g>",
+        "<g data-node-id="c" transform="translate(110.12,35.46)">",
+        "<rect width="150" height="40" rx="6" fill="#ffffff" stroke="#1e293b"/>",
+        "<text x="75" y="20" text-anchor="middle" dominant-baseline="central" fill="#0f172a">",
+        "<tspan x="75" dy="-0.6em">two</tspan>",
+        "<tspan x="75" dy="1.2em">lines</tspan>",
+        "</text>",
+        "</g>",
+        "<g data-node-id="s" data-node-type="x&quot;y" transform="translate(-30,300)">",
+        "<rect width="100" height="40" rx="6" fill="#ffffff" stroke="#1e293b"/>",
+        "<text x="50" y="20" text-anchor="middle" dominant-baseline="central" fill="#0f172a">",
+        "<tspan x="50" dy="0em">",
+        "</tspan>",
+        "</text>",
+        "</g>",
+        "</svg>",
+      ]
+    `)
+  })
+
+  it('uses the default sides of each direction', () => {
+    const flow = [
+      { id: 'a', position: { x: 0, y: 0 }, width: 10, height: 20, data: {} },
+      { id: 'b', position: { x: 100, y: 100 }, width: 10, height: 20, data: {} },
+    ]
+    const pathOf = (direction: 'TB' | 'BT' | 'LR' | 'RL') =>
+      /<path d="(M [^"]*)"/.exec(
+        exportSvg(flow, [{ id: 'e', source: 'a', target: 'b' }], {
+          direction,
+          edgePath: 'straight',
+        }),
+      )?.[1]
+    expect(pathOf('TB')).toBe('M 5,20L 105,100')
+    expect(pathOf('BT')).toBe('M 5,0L 105,120')
+    expect(pathOf('LR')).toBe('M 10,10L 100,110')
+    expect(pathOf('RL')).toBe('M 0,10L 110,110')
+  })
+
+  it('writes no background for an empty flow, and 0 for a number that is not finite', () => {
+    expect(exportSvg([], [], { background: 'red', padding: 9 })).not.toContain('red')
+    const node = { id: 'a', position: { x: NaN, y: 0 }, width: 10, height: 10, data: {} }
+    expect(exportSvg([node], [])).toContain('transform="translate(0,0)"')
   })
 })

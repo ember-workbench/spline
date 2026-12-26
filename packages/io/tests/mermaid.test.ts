@@ -109,6 +109,30 @@ describe('importMermaid: flowcharts', () => {
     }
   })
 
+  it('uses an edge to a subgraph as an edge to its group, in the first subgraph of a node', () => {
+    const { nodes, edges } = importMermaid(
+      [
+        'flowchart BT',
+        '  subgraph one',
+        '    a --> b',
+        '  end',
+        '  subgraph two[Two]',
+        '    a',
+        '    c',
+        '  end',
+        '  c --> one',
+      ].join('\n'),
+    )
+    expect(nodes.map(node => [node.id, node.type, node.data.label, node.parentId])).toEqual([
+      ['one', 'group', 'one', undefined],
+      ['two', 'group', 'Two', undefined],
+      ['a', 'rect', 'a', 'one'],
+      ['b', 'rect', 'b', 'one'],
+      ['c', 'rect', 'c', 'two'],
+    ])
+    expect(edges.map(edge => edge.id)).toEqual(['a-b', 'c-one'])
+  })
+
   it('keeps labels as plain text', () => {
     const result = importMermaid('flowchart LR\n  A["<script>alert(1)</script>"] --> B')
     expect(result.nodes[0]?.data.label).toBe('<script>alert(1)</script>')
@@ -155,8 +179,52 @@ describe('importMermaid: state diagrams', () => {
     )
   })
 
+  it('gives a state its type when the text declares it after its first transition', () => {
+    const { nodes } = importMermaid(
+      'stateDiagram-v2\n  a --> f\n  f --> c\n  state f <<fork>>\n  state c <<choice>>\n  state f',
+    )
+    expect(nodes.map(node => [node.id, node.type])).toEqual([
+      ['a', 'state'],
+      ['f', 'fork'],
+      ['c', 'choice'],
+    ])
+  })
+
   it('reads the direction statement', () => {
     expect(importMermaid('stateDiagram-v2\n  direction LR\n  A --> B').direction).toBe('LR')
+  })
+
+  it('reads the direction of the diagram only, and the last label of a state', () => {
+    const { nodes, edges, direction } = importMermaid(
+      [
+        'stateDiagram-v2',
+        '  a --> b: go',
+        '  direction RL',
+        '  a: First',
+        '  state g {',
+        '    direction BT',
+        '    [*] --> c',
+        '    c --> [*]',
+        '  }',
+        '  b --> g',
+        '  state "Last" as a',
+      ].join('\n'),
+    )
+    expect(direction).toBe('RL')
+    expect(nodes.map(node => [node.id, node.type, node.data.label, node.parentId])).toEqual([
+      ['a', 'state', 'Last', undefined],
+      ['b', 'state', 'b', undefined],
+      ['g', 'group', 'g', undefined],
+      ['g_start', 'start', '', 'g'],
+      ['c', 'state', 'c', 'g'],
+      ['g_end', 'end', '', 'g'],
+    ])
+    expect(edges.map(edge => [edge.id, edge.data?.label])).toEqual([
+      ['a-b', 'go'],
+      ['g_start-c', undefined],
+      ['c-g_end', undefined],
+      ['b-g', undefined],
+    ])
   })
 
   it('uses a state description as the label', () => {
@@ -166,6 +234,34 @@ describe('importMermaid: state diagrams', () => {
 })
 
 describe('importMermaid: errors and limits', () => {
+  it('tells which diagrams it reads, and keeps the error of the parser', () => {
+    const errorOf = (text: string, options?: { maxNodes?: number; maxBytes?: number }): unknown => {
+      try {
+        return importMermaid(text, options)
+      } catch (error) {
+        return error
+      }
+    }
+    expect(errorOf('nonsense')).toMatchObject({
+      name: 'ParseError',
+      message: expect.stringContaining('Spline imports only Mermaid flowcharts'),
+    })
+    const syntax = errorOf('flowchart TD\n  A -->>> D[\n') as ParseError
+    expect(syntax.message).not.toContain('Spline imports only')
+    expect(syntax.cause).toBeInstanceOf(Error)
+    // pele limits the edges to 10 for each node, and to 5,000 or more.
+    const many = `flowchart LR\n${'A-->B\n'.repeat(5001)}`
+    expect(errorOf(many, { maxNodes: 3 })).toMatchObject({ limit: 'nodes', max: 3, actual: 4 })
+    expect(errorOf('stateDiagram-v2\n a --> b\n b --> c', { maxNodes: 2 })).toMatchObject({
+      limit: 'nodes',
+      max: 2,
+      actual: 3,
+    })
+    expect(errorOf('stateDiagram-v2\n a --> b', { maxBytes: 5 })).toMatchObject({
+      limit: 'bytes',
+    })
+  })
+
   it('throws a ParseError with the line and the column of a syntax error (FR-9)', () => {
     const text = 'flowchart TD\n  A --> B\n  B --> C\n  C -->>> D[\n'
     let error: unknown
