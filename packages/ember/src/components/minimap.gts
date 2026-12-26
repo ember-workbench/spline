@@ -60,6 +60,12 @@ const colorOf = <NodeType extends NodeBase>(
   node: NodeType,
 ): string | undefined => (typeof color === 'function' ? color(node) : color)
 
+/** The style with the given colors, or undefined when there is none. */
+function colorStyle(fill: string | undefined, stroke: string | undefined): SafeString | undefined {
+  const parts = [fill ? `fill: ${fill}` : '', stroke ? `stroke: ${stroke}` : ''].filter(Boolean)
+  return parts.length > 0 ? htmlSafe(parts.join('; ')) : undefined
+}
+
 /**
  * A minimap of the flow: each node as a rect, also the nodes out of the view, and the view as a
  * hole in a mask. A node rect reads the tags of its node, and the mask reads the viewport tag, so
@@ -126,12 +132,7 @@ export default class MiniMap<NodeType extends NodeBase = NodeBase> extends Compo
   }
 
   get maskStyle(): SafeString | undefined {
-    const { maskColor, maskStrokeColor } = this.args
-    const parts = [
-      maskColor ? `fill: ${maskColor}` : '',
-      maskStrokeColor ? `stroke: ${maskStrokeColor}` : '',
-    ].filter(Boolean)
-    return parts.length > 0 ? htmlSafe(parts.join('; ')) : undefined
+    return colorStyle(this.args.maskColor, this.args.maskStrokeColor)
   }
 
   get maskStrokeWidth(): number {
@@ -145,8 +146,7 @@ export default class MiniMap<NodeType extends NodeBase = NodeBase> extends Compo
     const node = this.args.flow.state.store.nodeLookup.get(id)?.internals.userNode
     const fill = node ? colorOf(this.args.nodeColor, node) : undefined
     const stroke = node ? colorOf(this.args.nodeStrokeColor, node) : undefined
-    const parts = [fill ? `fill: ${fill}` : '', stroke ? `stroke: ${stroke}` : ''].filter(Boolean)
-    return { ...box, style: parts.length > 0 ? htmlSafe(parts.join('; ')) : undefined }
+    return { ...box, style: colorStyle(fill, stroke) }
   }
 
   get radius(): number {
@@ -171,9 +171,12 @@ export default class MiniMap<NodeType extends NodeBase = NodeBase> extends Compo
 
   /** The drag and the wheel, on the minimap element. */
   interact = modifier((svg: SVGSVGElement) => {
+    /** Ends the drag in progress: the listeners of a drag are on the window. */
+    let endDrag: (() => void) | null = null
     const onPointerDown = (down: PointerEvent) => {
       if (!this.args.pannable || down.button !== 0) return
       down.preventDefault()
+      endDrag?.()
       let last = { x: down.clientX, y: down.clientY }
       const onMove = (event: PointerEvent) => {
         if (event.pointerId !== down.pointerId) return
@@ -181,7 +184,10 @@ export default class MiniMap<NodeType extends NodeBase = NodeBase> extends Compo
         last = { x: event.clientX, y: event.clientY }
       }
       const onEnd = (event: PointerEvent) => {
-        if (event.pointerId !== down.pointerId) return
+        if (event.pointerId === down.pointerId) endDrag?.()
+      }
+      endDrag = () => {
+        endDrag = null
         window.removeEventListener('pointermove', onMove)
         window.removeEventListener('pointerup', onEnd)
         window.removeEventListener('pointercancel', onEnd)
@@ -201,6 +207,7 @@ export default class MiniMap<NodeType extends NodeBase = NodeBase> extends Compo
     svg.addEventListener('pointerdown', onPointerDown)
     svg.addEventListener('wheel', onWheel, { passive: false })
     return () => {
+      endDrag?.()
       svg.removeEventListener('pointerdown', onPointerDown)
       svg.removeEventListener('wheel', onWheel)
     }

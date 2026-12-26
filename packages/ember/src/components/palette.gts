@@ -32,6 +32,24 @@ export interface PaletteSignature<NodeType extends NodeBase> {
 /** Shorter moves (in pixels) are a tap: it adds the node in the middle of the view. */
 const TAP_DISTANCE = 4
 
+/** Undo and redo work in the palette too: it is a part of the editor. */
+function historyAction(event: KeyboardEvent): 'undo' | 'redo' | null {
+  if (!event.ctrlKey && !event.metaKey) return null
+  const key = event.key.toLowerCase()
+  if (key === 'y') return 'redo'
+  if (key !== 'z') return null
+  return event.shiftKey ? 'redo' : 'undo'
+}
+
+/** Adds the element that follows the pointer in a drag of an item. */
+function addGhost(doc: Document, label: string): HTMLElement {
+  const ghost = doc.createElement('div')
+  ghost.className = 'spline-palette-ghost'
+  ghost.textContent = label
+  doc.body.append(ghost)
+  return ghost
+}
+
 /**
  * The palette (WI-10): a list of items. A drag of an item to the pane drops a new node there,
  * with a mouse, a pen or a finger (Pointer Events, not the drag and drop of HTML, which has no
@@ -78,12 +96,7 @@ export default class Palette<NodeType extends NodeBase> extends Component<
       if (!drag || event.pointerId !== drag.pointerId) return
       const far =
         Math.hypot(event.clientX - drag.start.x, event.clientY - drag.start.y) > TAP_DISTANCE
-      if (!drag.ghost && far) {
-        drag.ghost = doc.createElement('div')
-        drag.ghost.className = 'spline-palette-ghost'
-        drag.ghost.textContent = drag.item.label
-        doc.body.append(drag.ghost)
-      }
+      if (far) drag.ghost ??= addGhost(doc, drag.item.label)
       if (drag.ghost)
         drag.ghost.style.transform = `translate(${event.clientX}px,${event.clientY}px)`
     }
@@ -116,12 +129,10 @@ export default class Palette<NodeType extends NodeBase> extends Component<
       doc.addEventListener('pointercancel', onCancel)
     }
     const onKey = (event: KeyboardEvent) => {
-      // Undo and redo work in the palette too: it is a part of the editor.
-      const key = event.key.toLowerCase()
-      if ((event.ctrlKey || event.metaKey) && (key === 'z' || key === 'y')) {
+      const history = historyAction(event)
+      if (history) {
         event.preventDefault()
-        if (key === 'y' || event.shiftKey) this.args.flow.redo()
-        else this.args.flow.undo()
+        this.args.flow[history]()
         return
       }
       if (event.key !== 'Enter' && event.key !== ' ') return

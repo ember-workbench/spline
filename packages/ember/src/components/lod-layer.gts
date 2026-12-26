@@ -1,6 +1,6 @@
 import Component from '@glimmer/component'
 import { modifier } from 'ember-modifier'
-import type { EdgeBase, NodeBase, Viewport } from '@spline-ts/core'
+import type { EdgeBase, NodeBase, Rect, Viewport } from '@spline-ts/core'
 import type { Renderer } from '@spline-ts/webgl'
 import type { FlowState } from '../flow-state.ts'
 
@@ -10,10 +10,48 @@ export interface LodLayerSignature {
 
 type State = 'loading' | 'on'
 
+interface Layer {
+  renderer: Promise<Renderer | null>
+  /** The version of the data of the last pack: a pan draws again with no new pack. */
+  packed: number | null
+  /** The edges of the last pack. */
+  edges: number
+}
+
 /** Reads a color token of the flow, for the renderer. */
 function token(element: Element, name: string, fallback: string): string {
   const value = getComputedStyle(element).getPropertyValue(name).trim()
   return value || fallback
+}
+
+/** The boxes of the nodes that show, by id. */
+function shownBoxes(flow: FlowState<NodeBase, EdgeBase>): Map<string, Rect> {
+  const boxes = new Map<string, Rect>()
+  for (const node of flow.store.nodeLookup.values()) {
+    const box = flow.nodeBox(node.id)
+    if (box && !node.hidden && !flow.isCollapsedChild(node.id)) boxes.set(node.id, box)
+  }
+  return boxes
+}
+
+/** Four numbers for each box: x, y, the width and the height. */
+function packBoxes(boxes: ReadonlyMap<string, Rect>): Float32Array {
+  const data = new Float32Array(boxes.size * 4)
+  let i = 0
+  for (const { x, y, width, height } of boxes.values()) data.set([x, y, width, height], 4 * i++)
+  return data
+}
+
+/** Four numbers for each edge: from the right side of its source to the left side of its target. */
+function packLines(edges: readonly EdgeBase[], boxes: ReadonlyMap<string, Rect>): Float32Array {
+  const data = new Float32Array(edges.length * 4)
+  let i = 0
+  for (const { source, target } of edges) {
+    const a = boxes.get(source)
+    const b = boxes.get(target)
+    if (a && b) data.set([a.x + a.width, a.y + a.height / 2, b.x, b.y + b.height / 2], 4 * i++)
+  }
+  return data.subarray(0, i * 4)
 }
 
 /**
@@ -26,25 +64,27 @@ function token(element: Element, name: string, fallback: string): string {
  * change (`version`) or the viewport changes, in the frame that moves the DOM viewport.
  */
 export default class LodLayer extends Component<LodLayerSignature> {
+  /** The renderer of each canvas. A canvas comes each time that the layer shows. */
+  readonly #layers = new WeakMap<HTMLCanvasElement, Layer>()
+
   draw = modifier(
     (
       canvas: HTMLCanvasElement,
       [flow, viewport, version]: [FlowState<NodeBase, EdgeBase>, Viewport, number],
     ) => {
-      const layer = canvas as HTMLCanvasElement & { __spline?: Promise<Renderer | null> }
-      layer.__spline ??= this.#load(canvas)
-      void layer.__spline
+      const layer = this.#layerOf(canvas)
+      void layer.renderer
         .then(renderer => {
           if (!canvas.isConnected) return
           if (!renderer) throw new Error('no renderer: the canvas has no WebGL2 and no 2D context')
           const pane = flow.paneSize
           if (pane) renderer.resize(pane.width, pane.height, window.devicePixelRatio || 1)
-          this.#pack(renderer, flow, version)
+          this.#pack(renderer, layer, flow, version)
           renderer.setViewport(viewport)
           renderer.draw()
           canvas.dataset['state'] = 'on' satisfies State
           canvas.dataset['boxes'] = String(renderer.counts.boxes)
-          canvas.dataset['edges'] = String(this.#edges)
+          canvas.dataset['edges'] = String(layer.edges)
           canvas.dataset['renderer'] = renderer.kind
         })
         .catch((error: unknown) => {
@@ -54,10 +94,13 @@ export default class LodLayer extends Component<LodLayerSignature> {
     },
   )
 
-  /** The data of the last pack: a pan draws again with no new pack. */
-  #packed: number | null = null
-  /** The edges of the last pack. */
-  #edges = 0
+  #layerOf(canvas: HTMLCanvasElement): Layer {
+    const known = this.#layers.get(canvas)
+    if (known) return known
+    const layer: Layer = { renderer: this.#load(canvas), packed: null, edges: 0 }
+    this.#layers.set(canvas, layer)
+    return layer
+  }
 
   async #load(canvas: HTMLCanvasElement): Promise<Renderer | null> {
     const webgl = await import('@spline-ts/webgl')
@@ -78,33 +121,19 @@ export default class LodLayer extends Component<LodLayerSignature> {
     return webgl.createCanvas2DRenderer(canvas, options)
   }
 
-  #pack(renderer: Renderer, flow: FlowState<NodeBase, EdgeBase>, version: number): void {
-    if (this.#packed === version) return
-    this.#packed = version
-    const lookup = flow.store.nodeLookup
-    const boxes = new Float32Array(lookup.size * 4)
-    const centers = new Map<string, [number, number, number, number]>()
-    let i = 0
-    for (const node of lookup.values()) {
-      const box = flow.nodeBox(node.id)
-      if (!box || node.hidden || flow.isCollapsedChild(node.id)) continue
-      boxes.set([box.x, box.y, box.width, box.height], i * 4)
-      centers.set(node.id, [box.x, box.y, box.width, box.height])
-      i++
-    }
-    renderer.setBoxes(boxes.subarray(0, i * 4))
-    const edges = flow.visibleEdges()
-    const lines = new Float32Array(edges.length * 4)
-    let j = 0
-    for (const edge of edges) {
-      const a = centers.get(edge.source)
-      const b = centers.get(edge.target)
-      if (!a || !b) continue
-      lines.set([a[0] + a[2], a[1] + a[3] / 2, b[0], b[1] + b[3] / 2], j * 4)
-      j++
-    }
-    this.#edges = j
-    renderer.setLines(lines.subarray(0, j * 4), { curve: true })
+  #pack(
+    renderer: Renderer,
+    layer: Layer,
+    flow: FlowState<NodeBase, EdgeBase>,
+    version: number,
+  ): void {
+    if (layer.packed === version) return
+    layer.packed = version
+    const boxes = shownBoxes(flow)
+    renderer.setBoxes(packBoxes(boxes))
+    const lines = packLines(flow.visibleEdges(), boxes)
+    layer.edges = lines.length / 4
+    renderer.setLines(lines, { curve: true })
   }
 
   <template>

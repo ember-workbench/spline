@@ -15,8 +15,10 @@ import {
   type NodeBase,
   type NodeChange,
   type Rect,
+  type SelectionChange,
   type XYPosition,
 } from '@spline-ts/core'
+import { outermost } from './ancestry.ts'
 import { format, type Message } from './message-format.ts'
 import type { FlowState } from './flow-state.ts'
 import { messages } from './messages.ts'
@@ -75,6 +77,8 @@ export interface FlowEditorHost<NodeType extends NodeBase, EdgeType extends Edge
   /** The label of a new group. */
   readonly groupLabel: string
   readonly editable: boolean
+  /** False: the keys select nothing (`@elementsSelectable`, or the lock of Controls). */
+  readonly selectable: boolean
   readonly gridStep: [number, number]
   emitNodes(changes: NodeChange<NodeType>[]): void
   emitEdges(changes: EdgeChange<EdgeType>[]): void
@@ -85,11 +89,66 @@ export interface FlowEditorHost<NodeType extends NodeBase, EdgeType extends Edge
   onDelete?(deleted: { nodes: NodeType[]; edges: EdgeType[] }): void
 }
 
-const ARROWS: Record<string, Direction> = {
-  ArrowLeft: 'left',
-  ArrowRight: 'right',
-  ArrowUp: 'up',
-  ArrowDown: 'down',
+const ARROWS = new Map<string, Direction>([
+  ['ArrowLeft', 'left'],
+  ['ArrowRight', 'right'],
+  ['ArrowUp', 'up'],
+  ['ArrowDown', 'down'],
+])
+
+type ModAction = 'undo' | 'redo' | 'copy' | 'cut' | 'paste' | 'groupSelection' | 'ungroupSelection'
+
+/** The actions of the keys with Ctrl or Meta. */
+const MOD_KEYS = new Map<string, ModAction>([
+  ['z', 'undo'],
+  ['y', 'redo'],
+  ['c', 'copy'],
+  ['x', 'cut'],
+  ['v', 'paste'],
+  ['g', 'groupSelection'],
+])
+
+/** The keys of `MOD_KEYS` that do another action with Shift. */
+const SHIFT_MOD_KEYS = new Map<string, ModAction>([
+  ['z', 'redo'],
+  ['g', 'ungroupSelection'],
+])
+
+/** The grid steps, right and down, of a move in a direction. */
+const STEPS: Record<Direction, readonly [number, number]> = {
+  left: [-1, 0],
+  right: [1, 0],
+  up: [0, -1],
+  down: [0, 1],
+}
+
+/** The changes that select the items of `ids`, and no other item. */
+function selectOnly(
+  items: readonly { id: string; selected?: boolean }[],
+  ids: ReadonlySet<string>,
+): SelectionChange[] {
+  const changes: SelectionChange[] = []
+  for (const item of items) {
+    const selected = ids.has(item.id)
+    if ((item.selected ?? false) !== selected)
+      changes.push({ type: 'select', id: item.id, selected })
+  }
+  return changes
+}
+
+/** The ids of the nodes that a delete removes: the selected nodes, and all the nodes in them. */
+function removedIds(nodes: readonly NodeBase[]): Set<string> {
+  const removed = new Set(nodes.filter(n => n.selected && n.deletable !== false).map(n => n.id))
+  let grew = removed.size > 0
+  while (grew) {
+    grew = false
+    for (const node of nodes) {
+      if (!node.parentId || !removed.has(node.parentId) || removed.has(node.id)) continue
+      removed.add(node.id)
+      grew = true
+    }
+  }
+  return removed
 }
 
 /** True when a key press goes to a field: the editor keys do not apply there. */
@@ -138,44 +197,47 @@ export class FlowEditor<NodeType extends NodeBase, EdgeType extends EdgeBase> {
 
   /** Handles a key press on the pane. Returns true when the editor used it. */
   keyDown(event: KeyboardEvent): boolean {
-    if (inField(event.target)) return false
-    const mod = event.ctrlKey || event.metaKey
+    // Alt with a key is a shortcut of the browser (Alt+ArrowLeft goes back) or types a character.
+    if (event.altKey || inField(event.target)) return false
+    const action =
+      event.ctrlKey || event.metaKey ? this.#modAction(event) : this.#plainAction(event)
+    if (!action) return false
+    action()
+    event.preventDefault()
+    return true
+  }
+
+  /** The action of a key with Ctrl or Meta. */
+  #modAction(event: KeyboardEvent): (() => void) | null {
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key
-    const direction = ARROWS[event.key]
-    let used = true
-    if (direction && event.shiftKey && !mod) this.moveSelection(direction)
-    else if (direction && !mod) this.focusNext(direction)
-    else if (mod && key === 'z' && event.shiftKey) this.redo()
-    else if (mod && key === 'z') this.undo()
-    else if (mod && key === 'y') this.redo()
-    else if (mod && key === 'c') this.copy()
-    else if (mod && key === 'x') this.cut()
-    else if (mod && key === 'v') this.paste()
-    else if (mod && key === 'a') this.selectAll()
-    else if (mod && key === 'g' && event.shiftKey) this.ungroupSelection()
-    else if (mod && key === 'g') this.groupSelection()
-    else if ((key === 'Delete' || key === 'Backspace') && !mod) this.deleteSelection()
-    else if (key === 'Escape') this.select(new Set())
-    else if ((key === 'Enter' || key === ' ') && !mod) this.selectFocused(event.shiftKey)
-    else used = false
-    if (used) event.preventDefault()
-    return used
+    const name = (event.shiftKey && SHIFT_MOD_KEYS.get(key)) || MOD_KEYS.get(key)
+    if (name) return () => this[name]()
+    if (!this.#host.selectable) return null
+    return key === 'a' ? () => this.selectAll() : this.#deselectAction(key)
+  }
+
+  /** The action of a key with no Ctrl and no Meta. */
+  #plainAction({ key, shiftKey }: KeyboardEvent): (() => void) | null {
+    const direction = ARROWS.get(key)
+    if (direction)
+      return () => (shiftKey ? this.moveSelection(direction) : this.focusNext(direction))
+    if (key === 'Delete' || key === 'Backspace') return () => this.deleteSelection()
+    if (!this.#host.selectable) return null
+    if (key === 'Enter' || key === ' ') return () => this.selectFocused(shiftKey)
+    return this.#deselectAction(key)
+  }
+
+  #deselectAction(key: string): (() => void) | null {
+    return key === 'Escape' ? () => this.select(new Set()) : null
   }
 
   // --- Selection ---------------------------------------------------------------------------
 
   /** Selects the nodes of `ids` and no edge. */
   select(ids: ReadonlySet<string>): void {
-    const changes: NodeChange<NodeType>[] = []
-    for (const node of this.#host.nodes) {
-      const selected = ids.has(node.id)
-      if ((node.selected ?? false) !== selected)
-        changes.push({ type: 'select', id: node.id, selected })
-    }
+    const changes = selectOnly(this.#host.nodes, ids) as NodeChange<NodeType>[]
     if (changes.length > 0) this.#host.emitNodes(changes)
-    const edgeChanges: EdgeChange<EdgeType>[] = []
-    for (const edge of this.#host.edges)
-      if (edge.selected) edgeChanges.push({ type: 'select', id: edge.id, selected: false })
+    const edgeChanges = selectOnly(this.#host.edges, new Set()) as EdgeChange<EdgeType>[]
     if (edgeChanges.length > 0) this.#host.emitEdges(edgeChanges)
   }
 
@@ -201,29 +263,45 @@ export class FlowEditor<NodeType extends NodeBase, EdgeType extends EdgeBase> {
     if (!from) return
     const box = state.nodeBox(from)
     if (!box) return
-    const boxes: [string, Rect][] = []
-    for (const id of state.store.nodeLookup.keys()) {
-      if (id === from || state.isCollapsedChild(id) || state.store.nodeLookup.get(id)?.hidden)
-        continue
-      const other = state.nodeBox(id)
-      if (other) boxes.push([id, other])
-    }
-    const next = nearestInDirection(box, boxes, direction)
+    const next = nearestInDirection(box, this.#otherBoxes(from), direction)
     if (!next) return
     state.setActive(next)
     this.#host.focusNode(next)
   }
 
+  /** The boxes of the nodes that can get the focus from `from`, with their ids. */
+  #otherBoxes(from: string): [string, Rect][] {
+    const state = this.#state
+    const boxes: [string, Rect][] = []
+    for (const [id, node] of state.store.nodeLookup) {
+      if (id === from || state.isCollapsedChild(id) || node.hidden) continue
+      const box = state.nodeBox(id)
+      if (box) boxes.push([id, box])
+    }
+    return boxes
+  }
+
+  /** The nodes that a key moves: the selected nodes, or the node with focus. */
+  #nodesToMove(): NodeType[] {
+    const { nodes } = this.#host
+    const selected = nodes.filter(node => node.selected && node.draggable !== false)
+    if (selected.length === 0) return nodes.filter(node => node.id === this.#state.focused)
+    // A selected child of a selected group moves with the group.
+    const parents = new Map(nodes.map(node => [node.id, node.parentId]))
+    const ids = selected.map(node => node.id)
+    const moving = new Set(outermost(ids, id => parents.get(id)))
+    return selected.filter(node => moving.has(node.id))
+  }
+
   /** Shift and an arrow key: moves the selected nodes (or the focused node) one grid step. */
   moveSelection(direction: Direction): void {
     if (!this.#host.editable) return
-    const focused = this.#state.focused
-    const selected = this.#host.nodes.filter(node => node.selected && node.draggable !== false)
-    const nodes = selected.length > 0 ? selected : this.#host.nodes.filter(n => n.id === focused)
+    const nodes = this.#nodesToMove()
     if (nodes.length === 0) return
     const [gx, gy] = this.#host.gridStep
-    const dx = direction === 'left' ? -gx : direction === 'right' ? gx : 0
-    const dy = direction === 'up' ? -gy : direction === 'down' ? gy : 0
+    const [x, y] = STEPS[direction]
+    const dx = x * gx
+    const dy = y * gy
     this.record()
     const changes: NodeChange<NodeType>[] = nodes.map(node => ({
       type: 'position',
@@ -247,19 +325,7 @@ export class FlowEditor<NodeType extends NodeBase, EdgeType extends EdgeBase> {
   /** Deletes the selected nodes (with their children), their edges and the selected edges. */
   deleteSelection(): void {
     if (!this.#host.editable) return
-    const removed = new Set(
-      this.#host.nodes.filter(n => n.selected && n.deletable !== false).map(n => n.id),
-    )
-    let grew = removed.size > 0
-    while (grew) {
-      grew = false
-      for (const node of this.#host.nodes) {
-        if (node.parentId && removed.has(node.parentId) && !removed.has(node.id)) {
-          removed.add(node.id)
-          grew = true
-        }
-      }
-    }
+    const removed = removedIds(this.#host.nodes)
     const edges = this.#host.edges.filter(
       edge =>
         (edge.selected && edge.deletable !== false) ||

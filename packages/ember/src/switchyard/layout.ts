@@ -4,6 +4,7 @@
  * this file imports it, with `import()`, so an app that does not show a statechart does not
  * load it.
  */
+import type { XYPosition } from '@spline-ts/core'
 import type { LayoutEngine } from '@spline-ts/layout'
 import {
   acyclicEdges,
@@ -12,6 +13,7 @@ import {
   withSpans,
   type StatechartDirection,
   type StatechartGraph,
+  type StatechartNode,
 } from './convert.ts'
 
 export interface StatechartLayoutOptions {
@@ -32,6 +34,32 @@ export const HEADER_HEIGHT = 28
  */
 export const LABEL_MARGIN = 30
 
+const isGroup = (node: StatechartNode) => node.type === 'statechart-group'
+
+/** A state with the margin on both sides along the layout: its slot. */
+const padNode = (node: StatechartNode, across: boolean): StatechartNode =>
+  across
+    ? { ...node, width: (node.width ?? 0) + 2 * LABEL_MARGIN }
+    : { ...node, height: (node.height ?? 0) + 2 * LABEL_MARGIN }
+
+/** The position of a state in the middle of its slot. */
+const inSlot = ({ x, y }: XYPosition, across: boolean): XYPosition =>
+  across ? { x: x + LABEL_MARGIN, y } : { x, y: y + LABEL_MARGIN }
+
+/** The positions with each state in the middle of its slot: it goes back to its size. */
+function centered(
+  nodes: readonly StatechartNode[],
+  slots: ReadonlyMap<string, XYPosition>,
+  across: boolean,
+): Map<string, XYPosition> {
+  const positions = new Map(slots)
+  for (const node of nodes) {
+    const slot = positions.get(node.id)
+    if (slot && !isGroup(node)) positions.set(node.id, inSlot(slot, across))
+  }
+  return positions
+}
+
 /**
  * The nodes of the graph at their places, and the edges with the sizes of their ends. ELK
  * places the states and sizes the compound states (`sizes`). Then each compound state gets room
@@ -47,14 +75,7 @@ export async function layoutStatechart(
     import('@spline-ts/layout'),
     options.engine ?? import('@spline-ts/layout/elk').then(module => module.elk),
   ])
-  const margin = 2 * LABEL_MARGIN
-  const padded = graph.nodes.map(node =>
-    node.type === 'statechart-group'
-      ? node
-      : across
-        ? { ...node, width: (node.width ?? 0) + margin }
-        : { ...node, height: (node.height ?? 0) + margin },
-  )
+  const padded = graph.nodes.map(node => (isGroup(node) ? node : padNode(node, across)))
   const result = await layout(padded, acyclicEdges(graph.nodes, graph.edges), {
     engine,
     direction,
@@ -62,18 +83,7 @@ export async function layoutStatechart(
     spacing: { node: 32, layer: 30 },
     ...(options.signal ? { signal: options.signal } : {}),
   })
-  // Each state goes back to its size, in the middle of its slot.
-  const positions = new Map(result.positions)
-  for (const node of graph.nodes) {
-    const position = positions.get(node.id)
-    if (!position || node.type === 'statechart-group') continue
-    positions.set(
-      node.id,
-      across
-        ? { x: position.x + LABEL_MARGIN, y: position.y }
-        : { x: position.x, y: position.y + LABEL_MARGIN },
-    )
-  }
+  const positions = centered(graph.nodes, result.positions, across)
   const placement = fitHeaders(
     graph.nodes,
     { positions, sizes: result.sizes },

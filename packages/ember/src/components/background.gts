@@ -30,8 +30,9 @@ const DEFAULT_SIZE: Record<BackgroundVariant, number> = { dots: 1, lines: 1, cro
 
 let nextId = 0
 
-const pair = (value: number | readonly [number, number]): readonly [number, number] =>
-  typeof value === 'number' ? [value, value] : value
+/** One number for the two axes, or `[x, y]`, at the zoom. */
+const scaled = (value: number | readonly [number, number], zoom: number): [number, number] =>
+  typeof value === 'number' ? [value * zoom, value * zoom] : [value[0] * zoom, value[1] * zoom]
 
 /**
  * The background of a flow: dots, lines or crosses that move with the viewport. It is under the
@@ -51,19 +52,19 @@ export default class Background extends Component<BackgroundSignature> {
 
   get pattern() {
     const { x, y, zoom } = this.args.flow.state.viewport
-    const [gapX, gapY] = pair(this.args.gap ?? 20)
-    const scaledGap = [gapX * zoom || 1, gapY * zoom || 1] as const
+    const [gapX, gapY] = scaled(this.args.gap ?? 20, zoom)
+    const width = gapX || 1
+    const height = gapY || 1
     const scaledSize = (this.args.size ?? DEFAULT_SIZE[this.variant]) * zoom
-    const dimensions = this.variant === 'cross' ? ([scaledSize, scaledSize] as const) : scaledGap
-    const [offsetX, offsetY] = pair(this.args.offset ?? 0)
-    const shiftX = offsetX * zoom || 1 + dimensions[0] / 2
-    const shiftY = offsetY * zoom || 1 + dimensions[1] / 2
-    const [w, h] = dimensions
+    const [w, h] = this.variant === 'cross' ? [scaledSize, scaledSize] : [width, height]
+    const [offsetX, offsetY] = scaled(this.args.offset ?? 0, zoom)
+    const shiftX = offsetX || 1 + w / 2
+    const shiftY = offsetY || 1 + h / 2
     return {
-      x: x % scaledGap[0],
-      y: y % scaledGap[1],
-      width: scaledGap[0],
-      height: scaledGap[1],
+      x: x % width,
+      y: y % height,
+      width,
+      height,
       transform: `translate(-${shiftX},-${shiftY})`,
       radius: scaledSize / 2,
       path: `M${w / 2} 0 V${h} M0 ${h / 2} H${w}`,

@@ -25,6 +25,7 @@ import {
   type Rect,
   type XYPosition,
 } from '@spline-ts/core'
+import { ancestorIn, outermost } from './ancestry.ts'
 import type { FlowState } from './flow-state.ts'
 
 /** The options that the controller reads from the arguments of Flow, on each gesture. */
@@ -77,6 +78,13 @@ const HELPER_DISTANCE = 6
 
 type Kind = keyof typeof CLICK_DISTANCE
 
+/** A node in a group of a drag: it moves with the group, and its own position does not change. */
+interface Follower {
+  id: string
+  element: HTMLElement | null
+  absoluteStart: XYPosition
+}
+
 interface DragItem {
   id: string
   element: HTMLElement | null
@@ -87,6 +95,7 @@ interface DragItem {
   width: number
   height: number
   next: XYPosition
+  followers: Follower[]
 }
 
 interface ConnectFrom {
@@ -133,6 +142,116 @@ function nodeElementOf(target: EventTarget | null): HTMLElement | null {
   return element instanceof HTMLElement ? element : null
 }
 
+/** The id of the node of an event target, or null out of the nodes. */
+const nodeIdOf = (target: EventTarget | null): string | null =>
+  nodeElementOf(target)?.dataset['id'] ?? null
+
+/** The parts of a node that keep their own pointer events: a button, a field, a toolbar. */
+const NO_DRAG = '.nodrag, [data-spline-action], input, textarea, select, [contenteditable]'
+
+type HandleGesture = Extract<Gesture, { kind: 'connect' }>
+type NodeGesture = Extract<Gesture, { kind: 'node' }>
+type ResizeGesture = Extract<Gesture, { kind: 'resize' }>
+
+/** A gesture with nothing to do until the pointer goes up. */
+const idleGesture = (additive = false): Extract<Gesture, { kind: 'pane' }> => ({
+  kind: 'pane',
+  additive,
+  timer: null,
+})
+
+/** The selection box from `origin`. */
+const boxGesture = (origin: XYPosition): Gesture => ({ kind: 'box', origin, selected: new Set() })
+
+const samePoint = (a: XYPosition, b: XYPosition) => a.x === b.x && a.y === b.y
+const sameSize = (a: Rect, b: Rect) => a.width === b.width && a.height === b.height
+const sameIds = (a: ReadonlySet<string>, b: ReadonlySet<string>) =>
+  a.size === b.size && [...a].every(id => b.has(id))
+
+/** A size in pixels for a style, or nothing. */
+const pixels = (size: number | undefined) => (size === undefined ? '' : `${size}px`)
+
+function moveElement(element: HTMLElement | null, { x, y }: XYPosition): void {
+  if (element) element.style.transform = `translate(${x}px,${y}px)`
+}
+
+/** The side of the free end of a connection line: opposite to the side of its start. */
+function oppositeOf(side: Position): Position {
+  switch (side) {
+    case Position.Left:
+      return Position.Right
+    case Position.Right:
+      return Position.Left
+    case Position.Top:
+      return Position.Bottom
+    default:
+      return Position.Top
+  }
+}
+
+/** The box of a resize: the control moves by `dx`, `dy`, and the size stays in the limits. */
+function resizedBox({ start, control, min, max }: ResizeGesture, dx: number, dy: number): Rect {
+  const width = (value: number) => Math.min(max.width, Math.max(min.width, value))
+  const height = (value: number) => Math.min(max.height, Math.max(min.height, value))
+  const box = { ...start }
+  if (control.includes('right')) box.width = width(start.width + dx)
+  if (control.includes('left')) {
+    box.width = width(start.width - dx)
+    box.x = start.x + start.width - box.width
+  }
+  if (control.includes('bottom')) box.height = height(start.height + dy)
+  if (control.includes('top')) {
+    box.height = height(start.height - dy)
+    box.y = start.y + start.height - box.height
+  }
+  return box
+}
+
+/** The end of a reconnect that stays: the handle at the other end of the edge. */
+const fixedEnd = (edge: EdgeBase, moving: HandleType): ConnectFrom =>
+  moving === 'target'
+    ? { nodeId: edge.source, type: 'source', handleId: edge.sourceHandle ?? null }
+    : { nodeId: edge.target, type: 'target', handleId: edge.targetHandle ?? null }
+
+/** The connection between the start of a gesture and a handle, from the source to the target. */
+function connectionOf(from: ConnectFrom, nodeId: string, handle: HandleBounds): Connection {
+  const handleId = handle.id ?? null
+  return from.type === 'source'
+    ? { source: from.nodeId, sourceHandle: from.handleId, target: nodeId, targetHandle: handleId }
+    : { source: nodeId, sourceHandle: handleId, target: from.nodeId, targetHandle: from.handleId }
+}
+
+/** True when a handle is of the other type, and is not the handle at the start by node and id. */
+const isOtherEnd = (from: ConnectFrom, nodeId: string | null, handle: HandleBounds | null) =>
+  handle?.type !== from.type && !(nodeId === from.nodeId && (handle?.id ?? null) === from.handleId)
+
+/** The end of a connection in progress: a handle, its node and its element, or null for each. */
+interface ConnectTo {
+  target: Element | null
+  toNodeId: string | null
+  toHandle: HandleBounds | null
+}
+
+/** The rectangle between two points. */
+const rectOf = (a: XYPosition, b: XYPosition): Rect => ({
+  x: Math.min(a.x, b.x),
+  y: Math.min(a.y, b.y),
+  width: Math.abs(a.x - b.x),
+  height: Math.abs(a.y - b.y),
+})
+
+/** The listener of each event of the pane. */
+type PaneListeners = {
+  [Type in 'pointerdown' | 'pointermove' | 'pointerover' | 'pointerout']: (
+    event: PointerEvent,
+  ) => void
+} & {
+  click(event: Event): void
+  keydown(event: KeyboardEvent): void
+  focusin(event: FocusEvent): void
+  focusout(event: FocusEvent): void
+}
+
 export class PaneController<NodeType extends NodeBase, EdgeType extends EdgeBase> {
   readonly #pane: HTMLElement
   readonly #host: PaneControllerHost<NodeType, EdgeType>
@@ -144,21 +263,39 @@ export class PaneController<NodeType extends NodeBase, EdgeType extends EdgeBase
   #last: XYPosition = { x: 0, y: 0 }
   #moved = false
   #frame = 0
-  /** The pointers that are down on the pane: two fingers are a pinch, not a gesture of ours. */
-  #down = new Set<number>()
   /** The CSS pixels of the pane for one page pixel, and the box of the pane, at the start. */
   #scale = 1
   #paneBox: DOMRect | null = null
+
+  /** The events of the pane: one listener for each (FR-2). */
+  readonly #listeners: PaneListeners = {
+    pointerdown: event => this.#pointerDown(event),
+    pointermove: event => this.#pointerOnPane(event),
+    click: event => this.#clickOnPane(event),
+    pointerover: event => this.#state.setHovered(nodeIdOf(event.target)),
+    pointerout: event => this.#state.setHovered(nodeIdOf(event.relatedTarget)),
+    keydown: event => {
+      if (!this.#gesture) this.#host.onKeyDown?.(event)
+    },
+    focusin: event => {
+      const id = nodeIdOf(event.target)
+      this.#state.setFocused(id)
+      if (id !== null) this.#state.setActive(id)
+    },
+    focusout: event => this.#state.setFocused(nodeIdOf(event.relatedTarget)),
+  }
 
   constructor(pane: HTMLElement, host: PaneControllerHost<NodeType, EdgeType>) {
     this.#pane = pane
     this.#host = host
     this.#document = pane.ownerDocument
-    for (const type of PANE_EVENTS) pane.addEventListener(type, this.#onPaneEvent)
+    for (const type of PANE_EVENTS)
+      pane.addEventListener(type, this.#listeners[type] as EventListener)
   }
 
   destroy(): void {
-    for (const type of PANE_EVENTS) this.#pane.removeEventListener(type, this.#onPaneEvent)
+    for (const type of PANE_EVENTS)
+      this.#pane.removeEventListener(type, this.#listeners[type] as EventListener)
     this.#end()
   }
 
@@ -168,49 +305,20 @@ export class PaneController<NodeType extends NodeBase, EdgeType extends EdgeBase
 
   // --- Events ------------------------------------------------------------------------------
 
-  #onPaneEvent = (event: Event): void => {
-    switch (event.type) {
-      case 'pointerdown':
-        this.#pointerDown(event as PointerEvent)
-        break
-      case 'pointermove': {
-        const pointer = event as PointerEvent
-        if (!this.#gesture)
-          this.#state.pointer = this.#flowPoint({ x: pointer.clientX, y: pointer.clientY }, true)
-        break
-      }
-      case 'click': {
-        const target = event.target instanceof Element ? event.target : null
-        const action = target?.closest('[data-spline-action]')
-        if (action && this.#pane.contains(action)) {
-          const node = nodeElementOf(action)?.dataset['id'] ?? null
-          this.#host.onAction(action.getAttribute('data-spline-action') ?? '', node, event)
-        }
-        break
-      }
-      case 'pointerover':
-        this.#state.setHovered(nodeElementOf(event.target)?.dataset['id'] ?? null)
-        break
-      case 'pointerout': {
-        const related = (event as PointerEvent).relatedTarget
-        this.#state.setHovered(nodeElementOf(related)?.dataset['id'] ?? null)
-        break
-      }
-      case 'focusin': {
-        const id = nodeElementOf(event.target)?.dataset['id'] ?? null
-        this.#state.setFocused(id)
-        if (id !== null) this.#state.setActive(id)
-        break
-      }
-      case 'focusout':
-        this.#state.setFocused(
-          nodeElementOf((event as FocusEvent).relatedTarget)?.dataset['id'] ?? null,
-        )
-        break
-      case 'keydown':
-        if (!this.#gesture) this.#host.onKeyDown?.(event as KeyboardEvent)
-        break
-    }
+  /** Keeps the place of the pointer, for a paste. */
+  #pointerOnPane(event: PointerEvent): void {
+    if (this.#gesture) return
+    this.#measurePane()
+    this.#state.pointer = this.#flowPoint({ x: event.clientX, y: event.clientY })
+  }
+
+  /** A click on an element with `data-spline-action` goes to the host. */
+  #clickOnPane(event: Event): void {
+    const target = event.target instanceof Element ? event.target : null
+    const action = target?.closest('[data-spline-action]')
+    if (!action || !this.#pane.contains(action)) return
+    const name = action.getAttribute('data-spline-action') ?? ''
+    this.#host.onAction(name, nodeIdOf(action), event)
   }
 
   #onGestureEvent = (event: Event): void => {
@@ -219,10 +327,7 @@ export class PaneController<NodeType extends NodeBase, EdgeType extends EdgeBase
       return
     }
     const pointer = event as PointerEvent
-    if (pointer.pointerId !== this.#pointerId) {
-      if (event.type !== 'pointermove') this.#down.delete(pointer.pointerId)
-      return
-    }
+    if (pointer.pointerId !== this.#pointerId) return
     if (event.type === 'pointermove') this.#pointerMove(pointer)
     else if (event.type === 'pointerup') this.#pointerUp(pointer)
     else this.#cancel(true)
@@ -233,29 +338,51 @@ export class PaneController<NodeType extends NodeBase, EdgeType extends EdgeBase
   #pointerDown(event: PointerEvent): void {
     const kind = kindOf(event)
     if (kind === 'mouse' && event.button !== 0) return
-    this.#down.add(event.pointerId)
     if (this.#gesture) {
       // A second finger: a pinch. d3-zoom handles it, so the gesture of the first finger ends.
       if (kind === 'touch') this.#cancel(true)
       return
     }
-    const target = event.target instanceof Element ? event.target : null
-    if (!target) return
-    const gesture = this.#gestureFor(target, event)
+    const gesture = event.target instanceof Element ? this.#gestureFor(event.target, event) : null
     if (!gesture) return
     if (gesture.kind !== 'pane') event.preventDefault()
     this.#gesture = gesture
-    this.#pointerId = event.pointerId
     this.#pointerKind = kind
+    this.#listen(event)
+    this.#begin(gesture)
+  }
+
+  /** Follows the pointer of `event` until `#end`. */
+  #listen(event: PointerEvent): void {
+    this.#pointerId = event.pointerId
     this.#start = this.#last = { x: event.clientX, y: event.clientY }
     this.#moved = false
-    this.#paneBox = this.#pane.getBoundingClientRect()
-    this.#scale = this.#pane.offsetWidth > 0 ? this.#paneBox.width / this.#pane.offsetWidth : 1
+    this.#measurePane()
     for (const type of GESTURE_EVENTS) this.#document.addEventListener(type, this.#onGestureEvent)
     this.#document.addEventListener('touchmove', this.#onTouchMove, { capture: true })
-    if (gesture.kind === 'box') this.#updateBox()
-    if (gesture.kind === 'node' || gesture.kind === 'resize') this.#focusNode(gesture.id)
-    else if (gesture.kind !== 'pane' && gesture.kind !== 'box') this.#focusPane()
+  }
+
+  /** What a gesture does at the press: the box shows, or the focus moves. */
+  #begin(gesture: Gesture): void {
+    switch (gesture.kind) {
+      case 'box':
+        this.#updateBox()
+        break
+      case 'node':
+      case 'resize':
+        this.#focusNode(gesture.id)
+        break
+      case 'edge':
+      case 'connect':
+        this.#focusPane()
+        break
+    }
+  }
+
+  /** Reads the box of the pane, and the CSS pixels of the pane for one page pixel. */
+  #measurePane(): void {
+    this.#paneBox = this.#pane.getBoundingClientRect()
+    this.#scale = this.#pane.offsetWidth > 0 ? this.#paneBox.width / this.#pane.offsetWidth : 1
   }
 
   /** Puts the focus on a node element, as a click on a node does in the roving model (FR-13). */
@@ -268,57 +395,52 @@ export class PaneController<NodeType extends NodeBase, EdgeType extends EdgeBase
     return this.#pane.querySelector<HTMLElement>(`.spline-nodes > [data-id="${CSS.escape(id)}"]`)
   }
 
+  /** The gesture of a press on `target`, or null when Spline has none for it. */
   #gestureFor(target: Element, event: PointerEvent): Gesture | null {
-    const host = this.#host
-    const end = target.closest('[data-spline-edge-end]')
-    if (end && host.nodesConnectable) {
-      const edge = this.#state.edgeLookup.get(end.getAttribute('data-edge-id') ?? '')
-      const moving = end.getAttribute('data-spline-edge-end') as HandleType
-      if (edge) {
-        const fixed: ConnectFrom =
-          moving === 'target'
-            ? { nodeId: edge.source, type: 'source', handleId: edge.sourceHandle ?? null }
-            : { nodeId: edge.target, type: 'target', handleId: edge.targetHandle ?? null }
-        return this.#connectGesture({ ...fixed, reconnect: { edge, end: moving } })
-      }
-    }
+    const edgeEnd = this.#edgeOfEnd(target)
+    if (edgeEnd) return this.#connectGesture(edgeEnd)
     const node = nodeElementOf(target)
-    const resize = target.closest('[data-spline-resize]')
-    if (resize && node) return this.#resizeGesture(node, resize)
-    // A control in a node (a button, a field, a toolbar) keeps its own pointer events.
-    if (
-      node &&
-      target.closest('.nodrag, [data-spline-action], input, textarea, select, [contenteditable]')
-    )
-      return null
-    const handle = target.closest('.spline-handle')
-    if (handle && node && host.nodesConnectable && handle.classList.contains('connectable')) {
-      const type: HandleType = handle.classList.contains('target') ? 'target' : 'source'
-      return this.#connectGesture({
-        nodeId: node.dataset['id'] ?? '',
-        type,
-        handleId: handle.getAttribute('data-handleid'),
-      })
-    }
-    if (node) {
-      return {
-        kind: 'node',
-        id: node.dataset['id'] ?? '',
-        additive: event.shiftKey,
-        items: null,
-        cancelled: false,
-      }
-    }
+    if (node) return this.#nodeGesture(target, node, event)
     const edge = target.closest('.spline-edge[data-id]')
     if (edge)
       return { kind: 'edge', id: edge.getAttribute('data-id') ?? '', additive: event.shiftKey }
-    if (!target.closest('.spline-pane')) return null
-    if (event.shiftKey && kindOf(event) !== 'touch' && host.elementsSelectable)
-      return { kind: 'box', origin: { x: event.clientX, y: event.clientY }, selected: new Set() }
-    const gesture: Gesture = { kind: 'pane', additive: event.shiftKey, timer: null }
-    if (kindOf(event) === 'touch' && host.elementsSelectable) {
-      gesture.timer = setTimeout(() => this.#longPress(), LONG_PRESS_MS)
+    return target.closest('.spline-pane') ? this.#paneGesture(event) : null
+  }
+
+  /** The start of a reconnect, for a press on an end of an edge. */
+  #edgeOfEnd(target: Element): ConnectFrom | null {
+    const end = target.closest('[data-spline-edge-end]')
+    if (!end || !this.#host.nodesConnectable) return null
+    const edge = this.#state.edgeLookup.get(end.getAttribute('data-edge-id') ?? '')
+    if (!edge) return null
+    const moving = end.getAttribute('data-spline-edge-end') as HandleType
+    return { ...fixedEnd(edge, moving), reconnect: { edge, end: moving } }
+  }
+
+  /** The gesture of a press in a node: a resize, a connection or a drag. */
+  #nodeGesture(target: Element, node: HTMLElement, event: PointerEvent): Gesture | null {
+    const resize = target.closest('[data-spline-resize]')
+    if (resize) return this.#resizeGesture(node, resize)
+    if (target.closest(NO_DRAG)) return null
+    const id = node.dataset['id'] ?? ''
+    const handle = target.closest('.spline-handle')
+    if (handle?.classList.contains('connectable') && this.#host.nodesConnectable) {
+      return this.#connectGesture({
+        nodeId: id,
+        type: handle.classList.contains('target') ? 'target' : 'source',
+        handleId: handle.getAttribute('data-handleid'),
+      })
     }
+    return { kind: 'node', id, additive: event.shiftKey, items: null, cancelled: false }
+  }
+
+  /** The gesture of a press on the empty pane: d3-zoom pans, or a selection box starts. */
+  #paneGesture(event: PointerEvent): Gesture {
+    const gesture = idleGesture(event.shiftKey)
+    if (!this.#host.elementsSelectable) return gesture
+    if (kindOf(event) === 'touch')
+      gesture.timer = setTimeout(() => this.#longPress(), LONG_PRESS_MS)
+    else if (event.shiftKey) return boxGesture({ x: event.clientX, y: event.clientY })
     return gesture
   }
 
@@ -375,7 +497,7 @@ export class PaneController<NodeType extends NodeBase, EdgeType extends EdgeBase
     const gesture = this.#gesture
     if (gesture?.kind !== 'pane' || this.#moved) return
     this.#host.pausePan(true)
-    this.#gesture = { kind: 'box', origin: this.#start, selected: new Set() }
+    this.#gesture = boxGesture(this.#start)
     this.#updateBox()
   }
 
@@ -383,16 +505,27 @@ export class PaneController<NodeType extends NodeBase, EdgeType extends EdgeBase
     this.#last = { x: event.clientX, y: event.clientY }
     const gesture = this.#gesture
     if (!gesture) return
-    if (!this.#moved) {
-      const distance = Math.hypot(this.#last.x - this.#start.x, this.#last.y - this.#start.y)
-      if (distance < CLICK_DISTANCE[this.#pointerKind]) return
-      this.#moved = true
-      if (gesture.kind === 'pane' && gesture.timer) clearTimeout(gesture.timer)
-      if (gesture.kind === 'node') this.#startDrag(gesture)
-    }
+    if (!this.#moved && !this.#startMove(gesture)) return
     if (gesture.kind === 'pane' || gesture.kind === 'edge') return
     event.preventDefault()
     if (!this.#frame) this.#frame = requestAnimationFrame(() => this.#onFrame())
+  }
+
+  /** Starts the move of a gesture. False while the move is so short that it is a click. */
+  #startMove(gesture: Gesture): boolean {
+    const distance = Math.hypot(this.#last.x - this.#start.x, this.#last.y - this.#start.y)
+    if (distance < CLICK_DISTANCE[this.#pointerKind]) return false
+    this.#moved = true
+    this.#stopTimer(gesture)
+    if (gesture.kind === 'node') this.#startDrag(gesture)
+    return true
+  }
+
+  /** Stops the wait for a long press. */
+  #stopTimer(gesture: Gesture | null): void {
+    if (gesture?.kind !== 'pane' || !gesture.timer) return
+    clearTimeout(gesture.timer)
+    gesture.timer = null
   }
 
   #onFrame(): void {
@@ -407,56 +540,63 @@ export class PaneController<NodeType extends NodeBase, EdgeType extends EdgeBase
 
   #pointerUp(event: PointerEvent): void {
     this.#last = { x: event.clientX, y: event.clientY }
-    const gesture = this.#gesture
     if (this.#frame) {
       cancelAnimationFrame(this.#frame)
       this.#onFrame()
     }
-    if (gesture) {
-      if (!this.#moved) this.#click(gesture)
-      else if (gesture.kind === 'node') this.#commitDrag(gesture)
-      else if (gesture.kind === 'resize') this.#commitResize(gesture)
-      else if (gesture.kind === 'box') this.#endBox()
-      else if (gesture.kind === 'connect') this.#endConnect(gesture)
-    }
+    const gesture = this.#gesture
+    // A box shows from the press, so it also ends with no move.
+    if (gesture?.kind === 'box') this.#endBox()
+    else if (gesture && !this.#moved) this.#click(gesture)
+    else if (gesture) this.#commit(gesture)
     this.#end()
+  }
+
+  /** Gives the result of a gesture to the host. */
+  #commit(gesture: Gesture): void {
+    if (gesture.kind === 'node') this.#commitDrag(gesture)
+    else if (gesture.kind === 'resize') this.#commitResize(gesture)
+    else if (gesture.kind === 'connect') this.#endConnect(gesture)
   }
 
   /** Escape, a cancelled pointer or a second finger: undo what the gesture showed. */
   #cancel(ended = false): void {
     const gesture = this.#gesture
-    if (gesture?.kind === 'resize') {
-      this.#resetResize(gesture)
-      this.#moved = false
-      this.#gesture = { kind: 'pane', additive: false, timer: null }
-    } else if (gesture?.kind === 'node' && gesture.items) {
-      this.#resetDrag(gesture.items)
-      gesture.items = null
-      gesture.cancelled = true
-    } else if (gesture?.kind === 'box') {
-      this.#state.setSelectionRect(null)
-      this.#host.pausePan(false)
-      this.#gesture = { kind: 'pane', additive: false, timer: null }
-      this.#moved = true
-    } else if (gesture?.kind === 'connect') {
-      this.#markHandle(gesture, null, false)
-      this.#state.setConnection(null)
-      gesture.started = false
-      gesture.connection = null
-    } else if (gesture?.kind === 'pane' && gesture.timer) {
-      clearTimeout(gesture.timer)
-      gesture.timer = null
-    }
+    if (gesture) this.#undoGesture(gesture)
+    this.#stopTimer(gesture)
     this.#moved = true
     if (ended) this.#end()
   }
 
+  /** Takes away what a gesture showed. The next move of the pointer does not start it again. */
+  #undoGesture(gesture: Gesture): void {
+    switch (gesture.kind) {
+      case 'resize':
+        this.#resetResize(gesture)
+        this.#gesture = idleGesture()
+        break
+      case 'node':
+        if (!gesture.items) break
+        this.#resetDrag(gesture.items)
+        gesture.items = null
+        gesture.cancelled = true
+        break
+      case 'box':
+        this.#endBox()
+        this.#gesture = idleGesture()
+        break
+      case 'connect':
+        this.#markHandle(gesture, null, false)
+        this.#state.setConnection(null)
+        this.#gesture = idleGesture()
+        break
+    }
+  }
+
   #end(): void {
-    const gesture = this.#gesture
-    if (gesture?.kind === 'pane' && gesture.timer) clearTimeout(gesture.timer)
+    this.#stopTimer(this.#gesture)
     if (this.#frame) cancelAnimationFrame(this.#frame)
     this.#frame = 0
-    if (this.#pointerId !== null) this.#down.delete(this.#pointerId)
     this.#gesture = null
     this.#pointerId = null
     for (const type of GESTURE_EVENTS)
@@ -474,61 +614,51 @@ export class PaneController<NodeType extends NodeBase, EdgeType extends EdgeBase
 
   // --- Resize ------------------------------------------------------------------------------
 
-  #resizeFrame(gesture: Extract<Gesture, { kind: 'resize' }>): void {
+  /** The move of the pointer since the press, in flow units. */
+  #delta(): XYPosition {
     const zoom = this.#state.viewport.zoom
-    const dx = (this.#last.x - this.#start.x) / this.#scale / zoom
-    const dy = (this.#last.y - this.#start.y) / this.#scale / zoom
-    const { start, min, max, control } = gesture
-    const clampW = (w: number) => Math.min(max.width, Math.max(min.width, w))
-    const clampH = (h: number) => Math.min(max.height, Math.max(min.height, h))
-    let { x, y, width, height } = start
-    if (control.includes('right')) width = clampW(start.width + dx)
-    if (control.includes('left')) {
-      width = clampW(start.width - dx)
-      x = start.x + start.width - width
+    return {
+      x: (this.#last.x - this.#start.x) / this.#scale / zoom,
+      y: (this.#last.y - this.#start.y) / this.#scale / zoom,
     }
-    if (control.includes('bottom')) height = clampH(start.height + dy)
-    if (control.includes('top')) {
-      height = clampH(start.height - dy)
-      y = start.y + start.height - height
-    }
-    gesture.next = { x, y, width, height }
+  }
+
+  #resizeFrame(gesture: ResizeGesture): void {
+    const { start, absoluteStart, element, id } = gesture
+    const delta = this.#delta()
+    const next = resizedBox(gesture, delta.x, delta.y)
+    gesture.next = next
     const absolute = {
-      x: gesture.absoluteStart.x + x - start.x,
-      y: gesture.absoluteStart.y + y - start.y,
+      x: absoluteStart.x + next.x - start.x,
+      y: absoluteStart.y + next.y - start.y,
     }
-    const element = gesture.element
     if (element) {
-      element.style.width = `${width}px`
-      element.style.height = `${height}px`
-      element.style.transform = `translate(${absolute.x}px,${absolute.y}px)`
+      element.style.width = pixels(next.width)
+      element.style.height = pixels(next.height)
     }
-    this.#state.setLiveSize(gesture.id, { width, height })
-    this.#state.setLivePositions(new Map([[gesture.id, absolute]]))
+    moveElement(element, absolute)
+    this.#state.setLiveSize(id, { width: next.width, height: next.height })
+    this.#state.setLivePositions(new Map([[id, absolute]]))
   }
 
   /** Puts the node element back at the size and the position of the store. */
-  #resetResize(gesture: Extract<Gesture, { kind: 'resize' }>): void {
-    const element = gesture.element
-    const node = this.#state.store.nodeLookup.get(gesture.id)
+  #resetResize({ id, element }: ResizeGesture): void {
+    const node = this.#state.store.nodeLookup.get(id)
     if (element && node) {
-      const user = node.internals.userNode
-      const width = user.width ?? user.initialWidth
-      const height = user.height ?? user.initialHeight
-      element.style.width = width === undefined ? '' : `${width}px`
-      element.style.height = height === undefined ? '' : `${height}px`
-      const { x, y } = node.internals.positionAbsolute
-      element.style.transform = `translate(${x}px,${y}px)`
+      const { userNode, positionAbsolute } = node.internals
+      element.style.width = pixels(userNode.width ?? userNode.initialWidth)
+      element.style.height = pixels(userNode.height ?? userNode.initialHeight)
+      moveElement(element, positionAbsolute)
     }
-    this.#state.setLiveSize(gesture.id, null)
+    this.#state.setLiveSize(id, null)
     this.#state.clearLivePositions()
   }
 
   /** The end of a resize: one step of the history, and a size change (and a move). */
-  #commitResize(gesture: Extract<Gesture, { kind: 'resize' }>): void {
+  #commitResize(gesture: ResizeGesture): void {
     this.#resetResize(gesture)
     const { start, next } = gesture
-    if (start.width === next.width && start.height === next.height) return
+    if (sameSize(start, next)) return
     this.#host.record()
     const changes: NodeChange<NodeType>[] = [
       {
@@ -539,7 +669,7 @@ export class PaneController<NodeType extends NodeBase, EdgeType extends EdgeBase
         setAttributes: true,
       },
     ]
-    if (next.x !== start.x || next.y !== start.y)
+    if (!samePoint(next, start))
       changes.push({ type: 'position', id: gesture.id, position: { x: next.x, y: next.y } })
     this.#host.onNodesChange(changes)
     this.#host.announce('resized', [gesture.id])
@@ -556,13 +686,9 @@ export class PaneController<NodeType extends NodeBase, EdgeType extends EdgeBase
     return { x: (point.x - box.left) / this.#scale, y: (point.y - box.top) / this.#scale }
   }
 
-  /** A pointer point in flow units. `fresh` reads the box of the pane now. */
-  #flowPoint(point: XYPosition, fresh = false): XYPosition {
+  /** A pointer point in flow units. */
+  #flowPoint(point: XYPosition): XYPosition {
     const { x, y, zoom } = this.#state.peekViewport()
-    if (fresh) {
-      this.#paneBox = this.#pane.getBoundingClientRect()
-      this.#scale = this.#pane.offsetWidth > 0 ? this.#paneBox.width / this.#pane.offsetWidth : 1
-    }
     const pane = this.#panePoint(point)
     return { x: (pane.x - x) / zoom, y: (pane.y - y) / zoom }
   }
@@ -574,33 +700,31 @@ export class PaneController<NodeType extends NodeBase, EdgeType extends EdgeBase
     if (gesture.kind === 'pane' && this.#document.activeElement !== this.#pane)
       this.#pane.focus({ preventScroll: true })
     if (!this.#host.elementsSelectable) return
-    if (gesture.kind === 'node' && !gesture.cancelled)
-      this.#select(gesture.id, null, gesture.additive)
-    else if (gesture.kind === 'edge') this.#select(null, gesture.id, gesture.additive)
-    else if (gesture.kind === 'pane') this.#select(null, null, gesture.additive)
+    if (gesture.kind === 'pane') this.#selectNode(null, gesture.additive)
+    else if (gesture.kind === 'edge') this.#selectEdge(gesture.id, gesture.additive)
+    else if (gesture.kind === 'node' && !gesture.cancelled)
+      this.#selectNode(gesture.id, gesture.additive)
   }
 
-  /** Selects the node `nodeId` or the edge `edgeId` (with Shift: adds or removes it). */
-  #select(nodeId: string | null, edgeId: string | null, additive: boolean): void {
-    const lookup = this.#state.store.nodeLookup
+  /**
+   * Selects the node `id`, or nothing for null. With Shift, it adds or removes the node, and a
+   * node keeps the selected edges.
+   */
+  #selectNode(id: string | null, additive: boolean): void {
     const edges = this.#state.edgeLookup
-    const nodes = clickSelection(
-      lookup,
-      edgeId === null ? nodeId : null,
-      additive && edgeId === null,
+    this.#emitSelection(
+      clickSelection(this.#state.store.nodeLookup, id, additive),
+      additive ? clickSelection(edges, null, true) : new Set(),
     )
-    if (edgeId !== null && additive) {
-      for (const node of lookup.values()) if (node.selected) nodes.add(node.id)
-    }
-    const selectedEdges = clickSelection(
-      edges,
-      nodeId === null ? edgeId : null,
-      additive && nodeId === null,
+  }
+
+  /** Selects the edge `id`. With Shift, it adds or removes the edge, and keeps the nodes. */
+  #selectEdge(id: string, additive: boolean): void {
+    const nodes = this.#state.store.nodeLookup
+    this.#emitSelection(
+      additive ? clickSelection(nodes, null, true) : new Set(),
+      clickSelection(this.#state.edgeLookup, id, additive),
     )
-    if (nodeId !== null && additive) {
-      for (const edge of edges.values()) if (edge.selected) selectedEdges.add(edge.id)
-    }
-    this.#emitSelection(nodes, selectedEdges)
   }
 
   #emitSelection(nodes: Set<string>, edges: Set<string> | null): void {
@@ -614,41 +738,29 @@ export class PaneController<NodeType extends NodeBase, EdgeType extends EdgeBase
   #updateBox(): void {
     const gesture = this.#gesture
     if (gesture?.kind !== 'box') return
-    const a = this.#panePoint(gesture.origin)
-    const b = this.#panePoint(this.#last)
-    const rect: Rect = {
-      x: Math.min(a.x, b.x),
-      y: Math.min(a.y, b.y),
-      width: Math.abs(a.x - b.x),
-      height: Math.abs(a.y - b.y),
-    }
+    const rect = rectOf(this.#panePoint(gesture.origin), this.#panePoint(this.#last))
     this.#state.setSelectionRect(rect)
-    const { x, y, zoom } = this.#state.viewport
-    const flow = {
-      x: (rect.x - x) / zoom,
-      y: (rect.y - y) / zoom,
-      right: (rect.x + rect.width - x) / zoom,
-      bottom: (rect.y + rect.height - y) / zoom,
-    }
-    const selected = new Set<string>()
-    for (const id of this.#state.store.nodeLookup.keys()) {
-      const box = this.#state.nodeBox(id)
-      if (!box || this.#state.store.nodeLookup.get(id)?.hidden) continue
-      if (
-        box.x >= flow.x &&
-        box.y >= flow.y &&
-        box.x + box.width <= flow.right &&
-        box.y + box.height <= flow.bottom
-      )
-        selected.add(id)
-    }
-    if (
-      selected.size === gesture.selected.size &&
-      [...selected].every(id => gesture.selected.has(id))
-    )
-      return
+    const selected = this.#nodesIn(rect)
+    if (sameIds(selected, gesture.selected)) return
     gesture.selected = selected
     this.#emitSelection(selected, new Set())
+  }
+
+  /** The ids of the nodes that are fully in `rect`, in pixels of the pane. */
+  #nodesIn(rect: Rect): Set<string> {
+    const { x, y, zoom } = this.#state.viewport
+    const left = (rect.x - x) / zoom
+    const top = (rect.y - y) / zoom
+    const right = (rect.x + rect.width - x) / zoom
+    const bottom = (rect.y + rect.height - y) / zoom
+    const isIn = (box: Rect) =>
+      box.x >= left && box.y >= top && box.x + box.width <= right && box.y + box.height <= bottom
+    const ids = new Set<string>()
+    for (const [id, node] of this.#state.store.nodeLookup) {
+      const box = this.#state.nodeBox(id)
+      if (box && !node.hidden && isIn(box)) ids.add(id)
+    }
+    return ids
   }
 
   #endBox(): void {
@@ -658,85 +770,120 @@ export class PaneController<NodeType extends NodeBase, EdgeType extends EdgeBase
 
   // --- Drag --------------------------------------------------------------------------------
 
-  #startDrag(gesture: Extract<Gesture, { kind: 'node' }>): void {
-    const lookup = this.#state.store.nodeLookup
-    const node = lookup.get(gesture.id)
+  #startDrag(gesture: NodeGesture): void {
+    const node = this.#state.store.nodeLookup.get(gesture.id)
     if (!node || !this.#host.nodesDraggable || node.draggable === false) return
-    let ids: string[]
-    if (node.selected) {
-      ids = [...lookup.values()].filter(n => n.selected && n.draggable !== false).map(n => n.id)
-    } else {
-      ids = [gesture.id]
-      if (this.#host.elementsSelectable) this.#select(gesture.id, null, gesture.additive)
+    const ids = node.selected ? this.#selectedToDrag() : [gesture.id]
+    if (!node.selected && this.#host.elementsSelectable)
+      this.#selectNode(gesture.id, gesture.additive)
+    gesture.items = ids.flatMap(id => this.#dragItem(id) ?? [])
+    this.#addFollowers(gesture.items)
+  }
+
+  /** The selected nodes that a drag moves. A selected child of a selected group moves with it. */
+  #selectedToDrag(): string[] {
+    const lookup = this.#state.store.nodeLookup
+    const nodes = [...lookup.values()].filter(node => node.selected && node.draggable !== false)
+    return outermost(
+      nodes.map(node => node.id),
+      id => lookup.get(id)?.parentId,
+    )
+  }
+
+  #dragItem(id: string): DragItem | null {
+    const internal = this.#state.store.nodeLookup.get(id)
+    const box = this.#state.nodeBox(id)
+    if (!internal || !box) return null
+    return {
+      id,
+      element: this.#nodeElement(id),
+      start: { ...internal.position },
+      absoluteStart: { ...internal.internals.positionAbsolute },
+      width: box.width,
+      height: box.height,
+      next: { ...internal.position },
+      followers: [],
     }
-    const layer = this.#pane.querySelector('.spline-nodes')
-    gesture.items = ids.flatMap(id => {
-      const internal = lookup.get(id)
-      const box = this.#state.nodeBox(id)
-      if (!internal || !box) return []
-      const element =
-        layer?.querySelector<HTMLElement>(`:scope > [data-id="${CSS.escape(id)}"]`) ?? null
-      return [
-        {
-          id,
-          element,
-          start: { ...internal.position },
-          absoluteStart: { ...internal.internals.positionAbsolute },
-          width: box.width,
-          height: box.height,
-          next: { ...internal.position },
-        },
-      ]
-    })
+  }
+
+  /** Gives each item the nodes in it, at any depth. A flow with no groups has none. */
+  #addFollowers(items: DragItem[]): void {
+    const lookup = this.#state.store.nodeLookup
+    const byId = new Map(items.map(item => [item.id, item]))
+    const ids = new Set(byId.keys())
+    for (const node of lookup.values()) {
+      if (!node.parentId || ids.has(node.id)) continue
+      const group = ancestorIn(node.id, ids, id => lookup.get(id)?.parentId)
+      if (group === undefined) continue
+      byId.get(group)?.followers.push({
+        id: node.id,
+        element: this.#nodeElement(node.id),
+        absoluteStart: { ...node.internals.positionAbsolute },
+      })
+    }
   }
 
   /** One frame of a drag: the transform of each node element, and the edges. No store write. */
-  #dragFrame(gesture: Extract<Gesture, { kind: 'node' }>): void {
-    const items = gesture.items
+  #dragFrame({ items }: NodeGesture): void {
     if (!items) return
-    const zoom = this.#state.viewport.zoom
-    let delta = {
-      x: (this.#last.x - this.#start.x) / this.#scale / zoom,
-      y: (this.#last.y - this.#start.y) / this.#scale / zoom,
-    }
-    const grid = this.#host.snapGrid
-    const [first] = items
-    if (grid && first) {
-      const snapped = snapMove(first.start, delta, grid)
-      delta = { x: snapped.x - first.start.x, y: snapped.y - first.start.y }
-    }
-    if (this.#host.helperLines && items.length === 1 && first) {
-      const moving = {
-        x: first.absoluteStart.x + delta.x,
-        y: first.absoluteStart.y + delta.y,
-        width: first.width,
-        height: first.height,
-      }
-      const others: Rect[] = []
-      for (const id of this.#state.nodeIds()) {
-        const box = id === first.id ? null : this.#state.nodeBox(id)
-        if (box) others.push(box)
-      }
-      const lines = getHelperLines(moving, others, HELPER_DISTANCE / zoom)
-      if (lines.x !== undefined) delta.x = lines.x - first.absoluteStart.x
-      if (lines.y !== undefined) delta.y = lines.y - first.absoluteStart.y
-      this.#state.setHelperLines(
-        lines.vertical === undefined && lines.horizontal === undefined
-          ? null
-          : { vertical: lines.vertical, horizontal: lines.horizontal },
-      )
-    }
+    const delta = this.#dragDelta(items)
     const live = new Map<string, XYPosition>()
     for (const item of items) {
       item.next = this.#inParent(item, { x: item.start.x + delta.x, y: item.start.y + delta.y })
-      const absolute = {
-        x: item.absoluteStart.x + item.next.x - item.start.x,
-        y: item.absoluteStart.y + item.next.y - item.start.y,
+      for (const { id, element, absoluteStart } of [item, ...item.followers]) {
+        const absolute = {
+          x: absoluteStart.x + item.next.x - item.start.x,
+          y: absoluteStart.y + item.next.y - item.start.y,
+        }
+        moveElement(element, absolute)
+        live.set(id, absolute)
       }
-      if (item.element) item.element.style.transform = `translate(${absolute.x}px,${absolute.y}px)`
-      live.set(item.id, absolute)
     }
     this.#state.setLivePositions(live)
+  }
+
+  /** The move of a drag, on the snap grid and on the helper lines. */
+  #dragDelta(items: DragItem[]): XYPosition {
+    const delta = this.#delta()
+    const [first] = items
+    if (!first) return delta
+    const grid = this.#host.snapGrid
+    if (grid) {
+      const snapped = snapMove(first.start, delta, grid)
+      delta.x = snapped.x - first.start.x
+      delta.y = snapped.y - first.start.y
+    }
+    return this.#host.helperLines && items.length === 1 ? this.#toHelperLines(first, delta) : delta
+  }
+
+  /** Shows the helper lines of a node that moves by `delta`. Returns the move onto the lines. */
+  #toHelperLines(item: DragItem, delta: XYPosition): XYPosition {
+    const { absoluteStart, width, height } = item
+    const moving = {
+      x: absoluteStart.x + delta.x,
+      y: absoluteStart.y + delta.y,
+      width,
+      height,
+    }
+    const distance = HELPER_DISTANCE / this.#state.viewport.zoom
+    const { x, y, vertical, horizontal } = getHelperLines(moving, this.#boxesOut(item), distance)
+    const none = vertical === undefined && horizontal === undefined
+    this.#state.setHelperLines(none ? null : { vertical, horizontal })
+    return {
+      x: x === undefined ? delta.x : x - absoluteStart.x,
+      y: y === undefined ? delta.y : y - absoluteStart.y,
+    }
+  }
+
+  /** The boxes of the nodes that do not move with `item`. */
+  #boxesOut(item: DragItem): Rect[] {
+    const moved = new Set([item.id, ...item.followers.map(follower => follower.id)])
+    const boxes: Rect[] = []
+    for (const id of this.#state.nodeIds()) {
+      const box = moved.has(id) ? null : this.#state.nodeBox(id)
+      if (box) boxes.push(box)
+    }
+    return boxes
   }
 
   /** A position in the parent of the node, for a node with `extent: 'parent'` (FR-7). */
@@ -753,22 +900,20 @@ export class PaneController<NodeType extends NodeBase, EdgeType extends EdgeBase
 
   /** Puts the node elements back at the positions of the store. */
   #resetDrag(items: DragItem[]): void {
-    for (const item of items) {
-      const node = this.#state.store.nodeLookup.get(item.id)
-      const { x, y } = node?.internals.positionAbsolute ?? item.absoluteStart
-      if (item.element) item.element.style.transform = `translate(${x}px,${y}px)`
+    for (const { id, element, absoluteStart } of items.flatMap(item => [item, ...item.followers])) {
+      const node = this.#state.store.nodeLookup.get(id)
+      moveElement(element, node?.internals.positionAbsolute ?? absoluteStart)
     }
     this.#state.clearLivePositions()
     this.#state.setHelperLines(null)
   }
 
   /** The end of a drag: one `onNodesChange` call with a position change for each node. */
-  #commitDrag(gesture: Extract<Gesture, { kind: 'node' }>): void {
-    const items = gesture.items
+  #commitDrag({ items }: NodeGesture): void {
     if (!items) return
     this.#resetDrag(items)
     const changes = items
-      .filter(item => item.next.x !== item.start.x || item.next.y !== item.start.y)
+      .filter(item => !samePoint(item.next, item.start))
       .map(item => ({
         type: 'position' as const,
         id: item.id,
@@ -786,86 +931,71 @@ export class PaneController<NodeType extends NodeBase, EdgeType extends EdgeBase
 
   // --- Connect -----------------------------------------------------------------------------
 
-  #connectFrame(gesture: Extract<Gesture, { kind: 'connect' }>): void {
+  #connectFrame(gesture: HandleGesture): void {
     const state = this.#state
-    const lookup = state.store.nodeLookup
     const fromNode = state.edgeNode(gesture.from.nodeId)
     if (!fromNode) return
     gesture.started = true
     const pointer = this.#flowPoint(this.#last)
+    const end = this.#handleBelow() ?? this.#handleNear(gesture.from, pointer)
+    const { toNodeId, toHandle } = end
+    this.#setTarget(gesture, end)
+    const { position } = gesture.handle
+    const toNode = toNodeId ? state.edgeNode(toNodeId) : undefined
+    state.setConnection({
+      from: getHandlePosition(fromNode, gesture.handle, position),
+      fromPosition: position,
+      to: toHandle && toNode ? getHandlePosition(toNode, toHandle, toHandle.position) : pointer,
+      toPosition: toHandle?.position ?? oppositeOf(position),
+      valid: toHandle ? gesture.valid : null,
+    })
+  }
+
+  /** The handle under the pointer, or null when there is no handle element. */
+  #handleBelow(): ConnectTo | null {
     const below = this.#document.elementFromPoint(this.#last.x, this.#last.y)
-    let target: Element | null = below?.closest('.spline-handle') ?? null
-    let toHandle: HandleBounds | null
-    let toNodeId: string | null
-    if (target) {
-      toNodeId = nodeElementOf(target)?.dataset['id'] ?? null
-      const type: HandleType = target.classList.contains('target') ? 'target' : 'source'
-      toHandle = toNodeId
-        ? getHandle(
-            toNodeId,
-            type,
-            target.getAttribute('data-handleid'),
-            lookup,
-            ConnectionMode.Strict,
-          )
-        : null
-    } else {
-      const radius = this.#host.connectionRadius * (this.#pointerKind === 'touch' ? 1.2 : 1)
-      toHandle = getClosestHandle(pointer, radius / state.viewport.zoom, lookup, {
-        nodeId: gesture.from.nodeId,
-        type: gesture.from.type,
-        id: gesture.from.handleId,
-      })
-      toNodeId = toHandle?.nodeId ?? null
-      target = toHandle && toNodeId ? this.#handleElement(toNodeId, toHandle) : null
-    }
-    let connection: Connection | null = null
-    let valid = false
-    if (toHandle && toNodeId) {
-      const fromIsSource = gesture.from.type === 'source'
-      const toType = toHandle.type
-      connection = fromIsSource
-        ? {
-            source: gesture.from.nodeId,
-            sourceHandle: gesture.from.handleId,
-            target: toNodeId,
-            targetHandle: toHandle.id ?? null,
-          }
-        : {
-            source: toNodeId,
-            sourceHandle: toHandle.id ?? null,
-            target: gesture.from.nodeId,
-            targetHandle: gesture.from.handleId,
-          }
-      const sameHandle =
-        toNodeId === gesture.from.nodeId && (toHandle.id ?? null) === gesture.from.handleId
-      const connectable = target?.classList.contains('connectable') ?? true
-      valid =
-        connectable &&
-        toType !== gesture.from.type &&
-        !sameHandle &&
-        this.#host.isValidConnection(connection)
-    }
+    // A handle of another flow on the page is no target: its node ids are of the other flow.
+    const target = this.#pane.contains(below) ? below?.closest('.spline-handle') : null
+    if (!target) return null
+    const toNodeId = nodeIdOf(target)
+    const toHandle = toNodeId
+      ? getHandle(
+          toNodeId,
+          target.classList.contains('target') ? 'target' : 'source',
+          target.getAttribute('data-handleid'),
+          this.#state.store.nodeLookup,
+          ConnectionMode.Strict,
+        )
+      : null
+    return { target, toNodeId, toHandle }
+  }
+
+  /** The closest handle in the connection radius around `pointer`. */
+  #handleNear(from: ConnectFrom, pointer: XYPosition): ConnectTo {
+    const radius = this.#host.connectionRadius * (this.#pointerKind === 'touch' ? 1.2 : 1)
+    const { store, viewport } = this.#state
+    const toHandle = getClosestHandle(pointer, radius / viewport.zoom, store.nodeLookup, {
+      nodeId: from.nodeId,
+      type: from.type,
+      id: from.handleId,
+    })
+    const toNodeId = toHandle?.nodeId ?? null
+    const target = toHandle && toNodeId ? this.#handleElement(toNodeId, toHandle) : null
+    return { target, toNodeId, toHandle }
+  }
+
+  /** Keeps the connection to a handle in the gesture, and shows its state on the handle. */
+  #setTarget(gesture: HandleGesture, { target, toNodeId, toHandle }: ConnectTo): void {
+    const { from } = gesture
+    const connection = toHandle && toNodeId ? connectionOf(from, toNodeId, toHandle) : null
+    const valid =
+      connection !== null &&
+      (target?.classList.contains('connectable') ?? true) &&
+      isOtherEnd(from, toNodeId, toHandle) &&
+      this.#host.isValidConnection(connection)
     this.#markHandle(gesture, target, valid)
     gesture.connection = connection
     gesture.valid = valid
-    const from = getHandlePosition(fromNode, gesture.handle, gesture.handle.position)
-    const toNode = toNodeId ? state.edgeNode(toNodeId) : undefined
-    state.setConnection({
-      from,
-      fromPosition: gesture.handle.position,
-      to: toHandle && toNode ? getHandlePosition(toNode, toHandle, toHandle.position) : pointer,
-      toPosition:
-        toHandle?.position ??
-        (gesture.handle.position === Position.Left
-          ? Position.Right
-          : gesture.handle.position === Position.Right
-            ? Position.Left
-            : gesture.handle.position === Position.Top
-              ? Position.Bottom
-              : Position.Top),
-      valid: toHandle ? valid : null,
-    })
   }
 
   #handleElement(nodeId: string, handle: HandleBounds): Element | null {
@@ -878,11 +1008,7 @@ export class PaneController<NodeType extends NodeBase, EdgeType extends EdgeBase
   }
 
   /** Shows the valid or the invalid state on the handle under the connection line. */
-  #markHandle(
-    gesture: Extract<Gesture, { kind: 'connect' }>,
-    target: Element | null,
-    valid: boolean,
-  ): void {
+  #markHandle(gesture: HandleGesture, target: Element | null, valid: boolean): void {
     if (gesture.target && gesture.target !== target)
       gesture.target.classList.remove('spline-handle-valid', 'spline-handle-invalid')
     gesture.target = target
@@ -891,7 +1017,7 @@ export class PaneController<NodeType extends NodeBase, EdgeType extends EdgeBase
     target.classList.toggle('spline-handle-invalid', !valid)
   }
 
-  #endConnect(gesture: Extract<Gesture, { kind: 'connect' }>): void {
+  #endConnect(gesture: HandleGesture): void {
     this.#markHandle(gesture, null, false)
     this.#state.setConnection(null)
     if (!gesture.started || !gesture.valid || !gesture.connection) return

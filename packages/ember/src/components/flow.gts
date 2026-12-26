@@ -11,6 +11,7 @@ import {
   getViewportForBounds,
   type Connection,
   type CoordinateExtent,
+  type Dimensions,
   type EdgeBase,
   type EdgeChange,
   type NodeBase,
@@ -33,11 +34,48 @@ import MiniMap from './minimap.gts'
 import { FlowState, type FlowStateOptions } from '../flow-state.ts'
 import { FlowEditor, textsWith, type FlowTexts } from '../flow-editor.ts'
 import { t, translate } from '../i18n.ts'
+import { absoluteTargets, movesTo, positionsAt } from '../layout-animation.ts'
 import { messages } from '../messages.ts'
 import { PaneController, type PaneControllerHost } from '../pane-controller.ts'
 import type { Edge, EdgeTypes, Node, NodeTypes } from '../types.ts'
 
 const paneWaiter = buildWaiter('@spline-ts/ember:pane-size')
+
+/** The level of detail for `@lodThreshold`: 0 turns it off, and the default needs 2,000 nodes. */
+function lodOf(threshold: number | undefined): { threshold: number; minNodes: number } | null {
+  if (threshold === undefined) return { threshold: 0.25, minNodes: 2000 }
+  return threshold === 0 ? null : { threshold, minNodes: 0 }
+}
+
+/** True when the user asks the system for less motion. */
+const reducedMotion = () =>
+  typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+
+/** The box around the nodes `ids` that are not hidden, or null when there is none. */
+function boundsOf<NodeType extends NodeBase, EdgeType extends EdgeBase>(
+  state: FlowState<NodeType, EdgeType>,
+  ids: readonly string[],
+): Rect | null {
+  let bounds: Rect | null = null
+  for (const id of ids) {
+    const box = state.nodeBox(id)
+    if (!box || state.store.nodeLookup.get(id)?.hidden) continue
+    bounds = bounds ? boundsOfTwo(bounds, box) : box
+  }
+  return bounds
+}
+
+/** The box around two boxes. */
+function boundsOfTwo(a: Rect, b: Rect): Rect {
+  const x = Math.min(a.x, b.x)
+  const y = Math.min(a.y, b.y)
+  return {
+    x,
+    y,
+    width: Math.max(a.x + a.width, b.x + b.width) - x,
+    height: Math.max(a.y + a.height, b.y + b.height) - y,
+  }
+}
 
 /** The options of `fitView`. */
 export interface FitViewOptions {
@@ -52,6 +90,12 @@ export interface FitViewOptions {
   nodes?: readonly string[]
   minZoom?: number
   maxZoom?: number
+}
+
+/** What `applyLayout` takes: the new positions of nodes, and new sizes. */
+interface LayoutPlacement {
+  positions: ReadonlyMap<string, XYPosition>
+  sizes?: ReadonlyMap<string, { width: number; height: number }>
 }
 
 /** The instance API of a flow: the state and the methods. The parts of Flow take it as `@flow`. */
@@ -116,13 +160,7 @@ export interface FlowInstance<
    * 0 with `prefers-reduced-motion`). One step of the history: undo puts the nodes back. The
    * promise ends with the animation.
    */
-  applyLayout(
-    result: {
-      positions: ReadonlyMap<string, XYPosition>
-      sizes?: ReadonlyMap<string, { width: number; height: number }>
-    },
-    options?: { duration?: number },
-  ): Promise<void>
+  applyLayout(result: LayoutPlacement, options?: { duration?: number }): Promise<void>
 }
 
 /** The parts of Flow, with the flow bound: `<flow.Background />`. */
@@ -290,14 +328,7 @@ export default class Flow<
     edges: readonly EdgeType[] | undefined,
     _lodThreshold?: number,
   ): void => {
-    const threshold = this.args.lodThreshold
-    this.state.setLod(
-      threshold === 0
-        ? null
-        : threshold === undefined
-          ? { threshold: 0.25, minNodes: 2000 }
-          : { threshold, minNodes: 0 },
-    )
+    this.state.setLod(lodOf(this.args.lodThreshold))
     if (nodes !== this.#nodes) {
       this.#nodes = nodes
       this.state.setNodes(nodes ?? [])
@@ -424,6 +455,9 @@ export default class Flow<
       get editable() {
         return !flow.state.locked && (flow.args.nodesDraggable ?? true)
       },
+      get selectable() {
+        return !flow.state.locked && (flow.args.elementsSelectable ?? true)
+      },
       get gridStep() {
         return flow.args.snapGrid ?? [10, 10]
       },
@@ -440,19 +474,7 @@ export default class Flow<
    * mounts in the next render, and gets the focus then. The view moves to show it.
    */
   #focusNodeWhenMounted(id: string): void {
-    const box = this.state.nodeBox(id)
-    const pane = this.state.paneSize
-    if (box && pane) {
-      const { x, y, zoom } = this.state.peekViewport()
-      const left = box.x * zoom + x
-      const top = box.y * zoom + y
-      const outside =
-        left < 0 ||
-        top < 0 ||
-        left + box.width * zoom > pane.width ||
-        top + box.height * zoom > pane.height
-      if (outside) void this.api.setCenter(box.x + box.width / 2, box.y + box.height / 2)
-    }
+    this.#showNode(id)
     const tryFocus = (tries: number) => {
       const element = this.#pane?.querySelector<HTMLElement>(
         `.spline-nodes > [data-id="${CSS.escape(id)}"]`,
@@ -463,86 +485,91 @@ export default class Flow<
     tryFocus(10)
   }
 
+  /** Moves the view to the node `id` when a part of the node is out of the pane. */
+  #showNode(id: string): void {
+    const box = this.state.nodeBox(id)
+    const pane = this.state.paneSize
+    if (!box || !pane) return
+    const { x, y, zoom } = this.state.peekViewport()
+    const left = box.x * zoom + x
+    const top = box.y * zoom + y
+    const outside =
+      left < 0 ||
+      top < 0 ||
+      left + box.width * zoom > pane.width ||
+      top + box.height * zoom > pane.height
+    if (outside) void this.api.setCenter(box.x + box.width / 2, box.y + box.height / 2)
+  }
+
   /** The layout animation: transforms in each frame, one commit at the end (as a drag). */
-  async #animateLayout(
-    result: {
-      positions: ReadonlyMap<string, XYPosition>
-      sizes?: ReadonlyMap<string, { width: number; height: number }>
-    },
-    duration: number,
-  ): Promise<void> {
-    const state = this.state
+  async #animateLayout(result: LayoutPlacement, duration: number): Promise<void> {
+    const { state } = this
     const lookup = state.store.nodeLookup
-    const reduced =
-      typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
-    const time = reduced ? 0 : duration
-    // The absolute target of each node: its new position, plus the target of its parent.
-    const targets = new Map<string, XYPosition>()
-    const absoluteOf = (id: string, depth = 0): XYPosition => {
-      const known = targets.get(id)
-      if (known) return known
-      const node = lookup.get(id)
-      if (!node) return { x: 0, y: 0 }
-      const own = result.positions.get(id) ?? node.position
-      const parent = node.parentId && depth < 50 ? absoluteOf(node.parentId, depth + 1) : null
-      const absolute = parent ? { x: parent.x + own.x, y: parent.y + own.y } : { ...own }
-      targets.set(id, absolute)
-      return absolute
-    }
-    const moving = [...lookup.values()].filter(node => {
-      const next = result.positions.get(node.id)
-      return next && (next.x !== node.position.x || next.y !== node.position.y)
+    const moving = [...lookup.values()].filter(({ id, position }) => {
+      const next = result.positions.get(id)
+      return next && (next.x !== position.x || next.y !== position.y)
     })
-    for (const node of lookup.values()) absoluteOf(node.id)
+    const moves = movesTo(lookup, absoluteTargets(lookup, result.positions))
+    const time = reducedMotion() ? 0 : duration
     if (time > 0 && moving.length > 0) {
-      const starts = new Map(
-        [...lookup.values()].map(node => [node.id, { ...node.internals.positionAbsolute }]),
-      )
-      const layer = this.#pane?.querySelector('.spline-nodes')
-      const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)
-      await new Promise<void>(resolve => {
-        const begin = performance.now()
-        const frame = (now: number) => {
-          const t = Math.min(1, (now - begin) / time)
-          const k = ease(t)
-          const live = new Map<string, XYPosition>()
-          for (const [id, target] of targets) {
-            const start = starts.get(id)
-            if (!start || (start.x === target.x && start.y === target.y)) continue
-            const at = {
-              x: start.x + (target.x - start.x) * k,
-              y: start.y + (target.y - start.y) * k,
-            }
-            live.set(id, at)
-            const element = layer?.querySelector<HTMLElement>(
-              `:scope > [data-id="${CSS.escape(id)}"]`,
-            )
-            if (element) element.style.transform = `translate(${at.x}px,${at.y}px)`
-          }
-          state.setLivePositions(live)
-          if (t < 1) requestAnimationFrame(frame)
-          else resolve()
-        }
-        requestAnimationFrame(frame)
-      })
+      await this.#runFrames(time, t => this.#showLive(positionsAt(moves, t)))
+      // The flow went away during the animation: the app gets no change from it.
+      if (isDestroying(this)) return
       state.clearLivePositions()
     }
-    const changes: NodeChange<NodeType>[] = []
-    for (const node of moving) {
-      changes.push({ type: 'position', id: node.id, position: result.positions.get(node.id)! })
-    }
-    for (const [id, size] of result.sizes ?? []) {
-      if (lookup.has(id))
-        changes.push({ type: 'dimensions', id, dimensions: size, setAttributes: true })
-    }
+    const changes = [
+      ...moving.map(({ id }) => ({
+        type: 'position' as const,
+        id,
+        position: result.positions.get(id)!,
+      })),
+      ...this.#sizeChanges(result.sizes ?? []),
+    ]
     if (changes.length === 0) return
     this.editor.record()
     this.args.onNodesChange?.(changes)
   }
 
+  /** The changes for the new sizes of the nodes of the flow. */
+  #sizeChanges(sizes: Iterable<readonly [string, Dimensions]>): NodeChange<NodeType>[] {
+    const changes: NodeChange<NodeType>[] = []
+    for (const [id, dimensions] of sizes) {
+      if (this.state.store.nodeLookup.has(id))
+        changes.push({ type: 'dimensions', id, dimensions, setAttributes: true })
+    }
+    return changes
+  }
+
+  /** Calls `draw` in each frame for `time` milliseconds, with the part of the time from 0 to 1. */
+  #runFrames(time: number, draw: (t: number) => void): Promise<void> {
+    return new Promise(resolve => {
+      const begin = performance.now()
+      const frame = (now: number) => {
+        if (isDestroying(this)) return resolve()
+        const t = Math.min(1, (now - begin) / time)
+        draw(t)
+        if (t < 1) requestAnimationFrame(frame)
+        else resolve()
+      }
+      requestAnimationFrame(frame)
+    })
+  }
+
+  /** Shows the nodes at `positions`, with no change of the store. */
+  #showLive(positions: ReadonlyMap<string, XYPosition>): void {
+    const layer = this.#pane?.querySelector('.spline-nodes')
+    for (const [id, { x, y }] of positions) {
+      const element = layer?.querySelector<HTMLElement>(`:scope > [data-id="${CSS.escape(id)}"]`)
+      if (element) element.style.transform = `translate(${x}px,${y}px)`
+    }
+    this.state.setLivePositions(positions)
+  }
+
   #controllerHost(): PaneControllerHost<NodeType, EdgeType> {
     // The getters read the arguments of Flow on each gesture, so a change applies at once.
     const flow = this as Flow<NodeType, EdgeType>
+    // The changes of the gesture that ends. The state gets them with the next render.
+    let lastChanges: readonly NodeChange<NodeType>[] = []
     return {
       get state() {
         return flow.state
@@ -566,7 +593,10 @@ export default class Flow<
       get connectionRadius() {
         return flow.args.connectionRadius ?? 20
       },
-      onNodesChange: changes => flow.args.onNodesChange?.(changes),
+      onNodesChange: changes => {
+        lastChanges = changes
+        flow.args.onNodesChange?.(changes)
+      },
       onEdgesChange: changes => flow.args.onEdgesChange?.(changes),
       onConnect: connection => flow.args.onConnect?.(connection),
       onReconnect: (edge, connection) => flow.args.onReconnect?.(edge, connection),
@@ -585,24 +615,30 @@ export default class Flow<
         else flow.args.onAction?.(action, nodeId, event)
       },
       announce: (kind, ids) => {
-        const texts = flow.#texts
-        const [first, second] = ids
-        if (kind === 'connected' && first && second)
-          flow.state.announce(texts.connected(flow.editor.label(first), flow.editor.label(second)))
-        else if (kind === 'moved' && ids.length > 1) flow.state.announce(texts.moveMany(ids.length))
-        else if (first) {
-          const node = flow.state.store.nodeLookup.get(first)
-          if (!node) return
-          if (kind === 'moved')
-            flow.state.announce(texts.moved(flow.editor.label(first), node.position))
-          else {
-            const box = flow.state.nodeBox(first)
-            if (box)
-              flow.state.announce(texts.resized(flow.editor.label(first), box.width, box.height))
-          }
-        }
+        const message = flow.#messageOf(kind, ids, lastChanges)
+        if (message !== null) flow.state.announce(message)
       },
     }
+  }
+
+  /** The text of the live region for a gesture that gave `changes` for the nodes `ids`, or null. */
+  #messageOf(
+    kind: 'moved' | 'connected' | 'resized',
+    ids: readonly string[],
+    changes: readonly NodeChange<NodeType>[],
+  ): string | null {
+    const texts = this.#texts
+    const label = (id: string) => this.editor.label(id)
+    const [first, second] = ids
+    if (kind === 'moved' && ids.length > 1) return texts.moveMany(ids.length)
+    if (!first) return null
+    if (kind === 'connected') return second ? texts.connected(label(first), label(second)) : null
+    const type = kind === 'moved' ? 'position' : 'dimensions'
+    const change = changes.find(each => each.id === first && each.type === type)
+    if (change?.type === 'position' && change.position)
+      return texts.moved(label(first), change.position)
+    if (change?.type !== 'dimensions' || !change.dimensions) return null
+    return texts.resized(label(first), change.dimensions.width, change.dimensions.height)
   }
 
   /**
@@ -647,22 +683,7 @@ export default class Flow<
       fitView: async (options = {}) => {
         const pane = state.paneSize
         if (!pane) return
-        const ids = options.nodes ?? [...state.store.nodeLookup.keys()]
-        let bounds: Rect | null = null
-        for (const id of ids) {
-          const node = state.store.nodeLookup.get(id)
-          const box = state.nodeBox(id)
-          if (!box || node?.hidden) continue
-          if (!bounds) bounds = { ...box }
-          else {
-            const right = Math.max(bounds.x + bounds.width, box.x + box.width)
-            const bottom = Math.max(bounds.y + bounds.height, box.y + box.height)
-            bounds.x = Math.min(bounds.x, box.x)
-            bounds.y = Math.min(bounds.y, box.y)
-            bounds.width = right - bounds.x
-            bounds.height = bottom - bounds.y
-          }
-        }
+        const bounds = boundsOf(state, options.nodes ?? [...state.store.nodeLookup.keys()])
         if (!bounds) return
         const viewport = getViewportForBounds(
           bounds,

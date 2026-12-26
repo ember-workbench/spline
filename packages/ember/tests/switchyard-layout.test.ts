@@ -125,4 +125,42 @@ describe('transitionGeometry', () => {
     expect(g.path).toBe('M100,0 C146,-46 -54,-46 -8,0')
     expect(g.labelY).toBeLessThan(0)
   })
+
+  it('draws the loop, its label and its arrowhead on the sides of a layout down and up', () => {
+    const right = transitionGeometry(100, 20, Position.Right, 0, 20, Position.Left, true)
+    expect(right).toEqual({
+      path: 'M100,20 C146,-26 -54,-26 -8,20',
+      labelX: 46,
+      labelY: -24.5,
+      arrow: '0,20 -8,16 -8,24',
+    })
+    const down = transitionGeometry(50, 40, Position.Bottom, 50, 0, Position.Top, true)
+    expect(down).toEqual({
+      path: 'M50,40 C96,86 96,-54 50,-8',
+      labelX: 94.5,
+      labelY: 16,
+      arrow: '50,0 46,-8 54,-8',
+    })
+    const up = transitionGeometry(50, 0, Position.Top, 50, 40, Position.Bottom, true)
+    expect(up).toEqual({
+      path: 'M50,0 C96,-46 96,94 50,48',
+      labelX: 94.5,
+      labelY: 24,
+      arrow: '50,40 54,48 46,48',
+    })
+  })
+
+  it('gives a transition back 18 on each side when the sizes are not known', () => {
+    const g = transitionGeometry(200, 50, Position.Right, 0, 10, Position.Left, false)
+    expect(g.path).toBe('M200,50 L222,50 L222,90 L-30,90 L-30,10 L-8,10')
+    const up = transitionGeometry(0, 0, Position.Top, 5, 100, Position.Bottom, false, {
+      source: 90,
+    })
+    expect(up.path).toBe('M0,0 L0,-22 L112,-22 L112,130 L5,130 L5,108')
+  })
+
+  it('draws a curve when the target is beside the source', () => {
+    const g = transitionGeometry(0, 0, Position.Right, 0, 50, Position.Left, false)
+    expect(g.path).toContain(' C')
+  })
 })
