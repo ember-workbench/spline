@@ -1,6 +1,6 @@
 {
   "name": "@spline-ts/cli",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Copy the components of Spline into your Ember app, and update them: shadcn's `add`, for Ember.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",

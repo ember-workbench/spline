@@ -1,5 +1,14 @@
 # @spline-ts/layout
 
+## 1.2.0
+
+### Patch Changes
+
+- e354ac5: The `force` engine no longer runs for ever for some graphs. It occurred when the new position of a
+  node rounded down, so the node seemed to overlap the same neighbour after each move.
+- Updated dependencies [493102d]
+  - @spline-ts/core@1.2.0
+
 ## 1.1.0
 
 ### Patch Changes
