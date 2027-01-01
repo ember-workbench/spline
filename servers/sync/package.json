@@ -15,7 +15,7 @@
     "@hono/node-server": "2.1.11",
     "@till-ts/core": "0.1.0",
     "@till-ts/node": "0.1.0",
-    "hono": "4.13.23",
+    "hono": "4.13.26",
     "ws": "8.23.4"
   },
   "devDependencies": {
