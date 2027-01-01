@@ -4,12 +4,15 @@
 // 390 px with a touch screen, and at 1280 px with a mouse. A touch gesture goes through the
 // Chrome DevTools Protocol (Input.dispatchTouchEvent), as a finger does.
 //
-//   pnpm demo:touch          after `pnpm demo:build`; `pnpm site:gate` runs it
+//   pnpm demo:touch                 after `pnpm demo:build`; the touch step of `pnpm gate` runs it
+//   pnpm demo:touch --shard 1/2     one shard of the runs, as CI does
 import { createServer } from 'node:http'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
 import { chromium } from 'playwright'
+import { readShard } from '../../scripts/gate.mjs'
 
 const root = resolve(fileURLToPath(new URL('../../docs/site', import.meta.url)))
 const BASE = '/spline/'
@@ -38,6 +41,26 @@ export const CHECKS = {
   dovetail: ['pan', 'pinch', 'drag', 'connect', 'box'],
   marquetry: ['pan', 'pinch', 'drag', 'connect', 'box'],
   formwright: ['pan', 'pinch', 'drag', 'connect', 'box'],
+}
+
+/**
+ * The moves of a pan or a pinch, for a demo that needs fewer than the default. Each move of the
+ * large graph draws 50,000 boxes and 800,000 line segments. The CI runner has no GPU, so one draw
+ * takes seconds there. Three moves are the same gesture: the distance does not change.
+ */
+const MOVES = { 'large-graph': 3 }
+
+/**
+ * The runs of the check: each demo with a finger, then with the mouse. With a shard (`1/2`), each
+ * run whose turn it is, so the two runs of the large graph go to different shards.
+ */
+export function runsOf(shard) {
+  const runs = Object.entries(CHECKS).flatMap(([id, gestures]) =>
+    ['touch', 'mouse'].map(mode => ({ id, gestures, mode })),
+  )
+  if (shard === undefined) return runs
+  const [index, count] = readShard(shard)
+  return runs.filter((_, i) => i % count === index - 1)
 }
 
 function serve() {
@@ -149,11 +172,11 @@ const line = (a, b, steps = 8) =>
     { x: a.x + ((b.x - a.x) * i) / steps, y: a.y + ((b.y - a.y) * i) / steps },
   ])
 
-async function mouseDrag(page, a, b, { shift = false } = {}) {
+async function mouseDrag(page, a, b, { shift = false, steps = 10 } = {}) {
   if (shift) await page.keyboard.down('Shift')
   await page.mouse.move(a.x, a.y)
   await page.mouse.down()
-  await page.mouse.move(b.x, b.y, { steps: 10 })
+  await page.mouse.move(b.x, b.y, { steps })
   await page.mouse.up()
   if (shift) await page.keyboard.up('Shift')
   await page.waitForTimeout(150)
@@ -173,14 +196,14 @@ const DESKTOP = { viewport: { width: 1280, height: 800 } }
 /** A drag with a finger or with the mouse. */
 async function drag({ page, cdp }, a, b, { steps, hold, shift } = {}) {
   if (cdp) await touch(cdp, line(a, b, steps), hold)
-  else await mouseDrag(page, a, b, { shift })
+  else await mouseDrag(page, a, b, { shift, steps })
 }
 
 async function checkPan(run) {
-  const { page, expect } = run
+  const { page, moves, expect } = run
   const before = await viewportOf(page)
   const a = await emptyPoint(page)
-  await drag(run, a, { x: a.x - 60, y: a.y - 40 })
+  await drag(run, a, { x: a.x - 60, y: a.y - 40 }, { steps: moves })
   const after = await viewportOf(page)
   expect(
     after && before && (after.x !== before.x || after.y !== before.y),
@@ -188,14 +211,14 @@ async function checkPan(run) {
   )
 }
 
-async function checkPinch({ page, cdp, expect }) {
+async function checkPinch({ page, cdp, moves = 8, expect }) {
   const before = await viewportOf(page)
   const c = await emptyPoint(page, 60)
   if (cdp) {
     // Two fingers that move together: the zoom goes down (a zoom at its maximum can only).
-    const frames = Array.from({ length: 9 }, (_, i) => [
-      { x: c.x - 50 + i * 4, y: c.y },
-      { x: c.x + 50 - i * 4, y: c.y },
+    const frames = Array.from({ length: moves + 1 }, (_, i) => [
+      { x: c.x - 50 + (i * 32) / moves, y: c.y },
+      { x: c.x + 50 - (i * 32) / moves, y: c.y },
     ])
     await touch(cdp, frames)
   } else {
@@ -326,13 +349,15 @@ async function checkDemo(browser, url, { id, gesture, mode }) {
     if (!ok) failures.push(`${id} ${mode}: ${what}`)
   }
 
-  await GESTURES[gesture]({ page, cdp, expect })
+  await GESTURES[gesture]({ page, cdp, moves: MOVES[id], expect })
   for (const error of errors) failures.push(`${id} ${mode}: page error: ${error}`)
   await context.close()
   return failures
 }
 
 async function main() {
+  const { values } = parseArgs({ options: { shard: { type: 'string' } } })
+  const runs = runsOf(values.shard)
   if (!existsSync(join(root, 'demo', 'index.html'))) {
     console.error('demo:touch: no docs/site/demo/index.html; run pnpm demo:build first')
     process.exit(1)
@@ -341,9 +366,6 @@ async function main() {
   const url = `http://127.0.0.1:${server.address().port}${BASE}`
   const browser = await chromium.launch()
   const failures = []
-  const runs = Object.entries(CHECKS).flatMap(([id, gestures]) =>
-    ['touch', 'mouse'].map(mode => ({ id, gestures, mode })),
-  )
   try {
     for (const { id, gestures, mode } of runs) {
       // Each gesture on a new page: a gesture does not change the start of the next one.
@@ -364,4 +386,4 @@ async function main() {
   process.exit(failures.length ? 1 : 0)
 }
 
-await main()
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main()

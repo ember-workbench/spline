@@ -26,7 +26,7 @@
     "site:css": "node scripts/site-css.mjs",
     "site:build": "pnpm site:css && pnpm demo:build && pnpm stories:build && rm -rf docs/site/stories && cp -R test-app/dist-jig docs/site/stories",
     "site:check": "node scripts/site-links.mjs",
-    "site:gate": "pnpm guide:build && pnpm site:build && pnpm site:check && pnpm demo:touch",
+    "site:gate": "pnpm guide:build && pnpm site:build && pnpm site:check",
     "site:serve": "node scripts/site-links.mjs --serve",
     "bench": "node bench/run.mjs",
     "bench:build": "pnpm --filter bench-react-flow build",

@@ -19,10 +19,15 @@ volta run --node 24.11.1 pnpm install
 volta run --node 24.11.1 pnpm gate
 ```
 
-`pnpm gate` runs each check that CI runs, in the same order: format, build, lint, typecheck, unit
+`pnpm gate` runs each check that CI runs: format, build, lint, typecheck, unit
 tests (Vitest, then the script tests with the licence check), Ember tests (headless Chrome), guide
-tests and the site build. CI runs `pnpm gate` and nothing else. `pnpm gate --from lint` starts at
-one step.
+tests, the site build and the touch check of the demos. `pnpm gate --from lint` starts at one step.
+
+CI runs the same steps in parts, at the same time: one job for each part of `PARTS`, and one job for
+each shard of `SHARDS` (`scripts/gate.mjs`). The job `gate` passes only when each part passes. To
+run what one job runs, use `pnpm gate --part touch --shard 1/2`. When you add a step, put it in a
+part: `scripts/gate.test.mjs` fails for a step in no part, and for a part or a shard that `ci.yml`
+does not run.
 
 ## Shared files: do not edit them
 
