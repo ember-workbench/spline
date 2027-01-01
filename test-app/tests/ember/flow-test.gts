@@ -236,7 +236,7 @@ module('Ember | Flow', function (hooks) {
     })
   })
 
-  test('FR-2: the nodes of a 1,000-node flow have 0 listeners and 0 modifiers', async function () {
+  test('FR-2: the nodes of a 1,000-node flow have 0 listeners and 0 modifiers', async function (assert) {
     const { nodes, edges } = grid(1_000)
     const probe = new ElementProbe().install()
     try {
@@ -251,7 +251,9 @@ module('Ember | Flow', function (hooks) {
       await flow.state.should.equal('ready')
       await flow.nodeCount.should.equal(1_000)
       await flow.nodeListeners(probe).should.equal(0)
-      await flow.nodeModifiers(probe, captureRenderTree(this.owner)).should.equal(0)
+      // Not a `should` check: its report to QUnit has the arguments in it. The render tree of 1,000
+      // nodes makes a message of 1.9 MB, and the browser does not answer testem in time.
+      assert.strictEqual(await flow.nodeModifiers(probe, captureRenderTree(this.owner)), 0)
     } finally {
       probe.uninstall()
     }

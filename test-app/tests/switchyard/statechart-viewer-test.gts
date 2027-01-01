@@ -105,7 +105,7 @@ module('Ember | Switchyard statechart viewer', function (hooks) {
     await a11yAuditChecked()
   })
 
-  test('the viewer is read-only by default: a drag pans, and a click selects a state', async function () {
+  test('the viewer is read-only by default: a drag of the pane pans, a drag of a state does not move it, and a click selects a state', async function () {
     const { player } = testPlayer()
     await render(
       <template>
@@ -120,6 +120,9 @@ module('Ember | Switchyard statechart viewer', function (hooks) {
     const before = await idle.position()
     await idle.dragBy(60, 40)
     await idle.position.should.deep.equal(before)
+    const x = await chart.flow.viewportX()
+    await chart.flow.panBy(60, 40)
+    await chart.flow.viewportX().should.be.above(x + 10)
     await idle.click()
     await chart.flow.selectedNodeIds.should.deep.equal(['idle'])
     await a11yAuditChecked()
