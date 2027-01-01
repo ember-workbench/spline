@@ -104,8 +104,16 @@ describe('bench/run.mjs on the self-test page', () => {
 
   it('compares ratios with the baseline when both have them', () => {
     const baseline = join(out, 'baseline-ratios.json')
-    const big = { wallMs: 100, longTasks: 100, frames: 0, heapBytes: 100 }
-    writeFileSync(baseline, JSON.stringify({ ratios: { busy: big, frames: big } }))
+    // The page against itself gives ratios near 1. So busy regresses against its ratio of 0, and
+    // frames does not. The medians of the baseline would give the opposite.
+    const big = { wallMs: 1e6, longTasks: 100, frames: 0, heapBytes: 1e12 }
+    writeFileSync(
+      baseline,
+      JSON.stringify({
+        ratios: { busy: { ...big, wallMs: 0 }, frames: big },
+        scenarios: { busy: big, frames: { ...big, wallMs: 0 } },
+      }),
+    )
     const { status, output } = bench(
       '--url',
       PAGE,
@@ -116,6 +124,8 @@ describe('bench/run.mjs on the self-test page', () => {
       '--baseline',
       baseline,
     )
-    assert.equal(status, 0, output)
+    assert.equal(status, 1, output)
+    assert.match(output, /REGRESSION busy wallMs/)
+    assert.doesNotMatch(output, /REGRESSION frames/)
   })
 })

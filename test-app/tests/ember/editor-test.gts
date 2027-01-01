@@ -7,6 +7,7 @@ import { tracked } from '@glimmer/tracking'
 import { on } from '@ember/modifier'
 import { fn } from '@ember/helper'
 import type { TOC } from '@ember/component/template-only'
+import { role } from '@harnessed-ts/core'
 import { ember } from '@harnessed-ts/ember'
 import {
   Flow,
@@ -26,7 +27,14 @@ import {
   type EdgeChange,
   type NodeChange,
 } from '@spline-ts/core'
-import { ElementProbe, FlowHarness, PaletteHarness, watch } from '@spline-ts/test-support'
+import {
+  drag,
+  ElementProbe,
+  FlowHarness,
+  PaletteHarness,
+  SplineHarness,
+  watch,
+} from '@spline-ts/test-support'
 import { a11yAuditChecked } from '../helpers/a11y-audit-checked'
 
 type TaskNode = Node<{ label: string }>
@@ -196,7 +204,7 @@ module('Ember | Flow editor', function (hooks) {
     }
   })
 
-  test('WI-10: a button of the toolbar works, and a click on it does not start a drag', async function () {
+  test('WI-10: a button of the toolbar works, and a drag from it does not move the node', async function () {
     const app = star()
     clicked.length = 0
     await render(
@@ -216,6 +224,9 @@ module('Ember | Flow editor', function (hooks) {
     await (await flow.nodeWithId('b')).click()
     await (await flow.nodeWithId('b')).clickToolbarButton('Run')
     await watch(ember(), () => [...clicked]).value.should.deep.equal(['b'])
+    const run = await SplineHarness.at(ember(), role('button', { name: 'Run' })).self.boundingBox()
+    const from = { x: run.x + run.width / 2, y: run.y + run.height / 2 }
+    await drag(from, { x: from.x + 40, y: from.y + 40 })
     await (await flow.nodeWithId('b')).position.should.deep.equal({ x: 400, y: 40 })
     await a11yAuditChecked()
   })
