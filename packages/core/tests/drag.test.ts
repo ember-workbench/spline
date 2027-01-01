@@ -64,7 +64,12 @@ afterEach(() => {
 })
 
 describe('XYDrag', () => {
-  const start = (lookup: Lookup, options: Record<string, unknown> = {}, nodeId?: string) => {
+  const start = (
+    lookup: Lookup,
+    options: Record<string, unknown> = {},
+    nodeId?: string,
+    handleSelector?: string,
+  ) => {
     const log: string[] = []
     const items = {
       nodes: [],
@@ -106,6 +111,7 @@ describe('XYDrag', () => {
       isSelectable: true,
       noDragClassName: 'nodrag',
       ...(nodeId ? { nodeId } : {}),
+      ...(handleSelector ? { handleSelector } : {}),
     })
     return { log, instance }
   }
@@ -151,6 +157,190 @@ describe('XYDrag', () => {
     log.length = 0
     drag(900, 0)
     expect(log[1]).toMatch(/b 300,/)
+  })
+
+  it('moves a selected node with its selected parent, and not a second time', () => {
+    const lookup = lookupOf(
+      node('group', 0, 0, { selected: true }),
+      node('child', 10, 10, { selected: true, parentId: 'group' }),
+      node('box', 20, 20, { parentId: 'group' }),
+      node('deep', 5, 5, { selected: true, parentId: 'box' }),
+      node('still', 500, 0),
+      node('inner', 7, 9, { selected: true, parentId: 'still' }),
+    )
+    const { log } = start(lookup)
+    drag(30, 20)
+    expect(log.slice(0, 2)).toEqual(['start group,inner', 'group 30,20 | inner 37,29'])
+  })
+
+  it('moves a selected node whose parent is not in the flow', () => {
+    const lookup = lookupOf(
+      node('gone', 0, 0),
+      node('a', 1, 2, { selected: true, parentId: 'gone' }),
+    )
+    lookup.delete('gone')
+    const { log } = start(lookup)
+    drag(30, 20)
+    expect(log[0]).toBe('start a')
+  })
+
+  it('moves the grabbed node with the selection when multi-selection is active', () => {
+    const lookup = lookupOf(
+      node('a', 0, 0),
+      node('b', 200, 0, { selected: true }),
+      node('c', 400, 0),
+    )
+    const { log } = start(lookup, { multiSelectionActive: true }, 'a')
+    drag(30, 20)
+    expect(log.slice(0, 3)).toEqual(['down a', 'start a,b', 'a 30,20 | b 230,20'])
+  })
+
+  it('moves only the nodes that can move', () => {
+    const nodes = () => [
+      node('a', 0, 0, { selected: true }),
+      node('fixed', 200, 0, { selected: true, draggable: false }),
+      node('free', 400, 0, { selected: true, draggable: true }),
+    ]
+    const all = start(lookupOf(...nodes()))
+    drag(30, 20)
+    expect(all.log[0]).toBe('start a,free')
+    all.instance.destroy()
+    const { log } = start(lookupOf(...nodes()), { nodesDraggable: false })
+    drag(30, 20)
+    expect(log[0]).toBe('start free')
+  })
+
+  it('tells no move when the extent holds the node at its place', () => {
+    const { log } = start(lookupOf(node('a', 900, 960)), {}, 'a')
+    drag(30, 20)
+    expect(log).toEqual(['down a', 'start a', 'stop'])
+  })
+
+  it('keeps a selection with nodes of different sizes in the extent', () => {
+    const big = node('big', 0, 0, { selected: true, measured: { width: 300, height: 200 } })
+    const small = node('small', 200, 150, { selected: true, measured: { width: 40, height: 20 } })
+    const nodeExtent = [
+      [0, 0],
+      [400, 260],
+    ]
+    const { log } = start(lookupOf(big, small), { nodeExtent })
+    drag(900, 900)
+    expect(log[1]).toBe('big 100,60 | small 300,210')
+  })
+
+  it('puts the first node of a selection on the grid, in both directions', () => {
+    const nodes = [node('a', 3, 7, { selected: true }), node('b', 201, 52, { selected: true })]
+    const { log } = start(lookupOf(...nodes), { snapToGrid: true })
+    drag(24, 17)
+    const [a, b] = log[1]!.split(' | ').map(text => text.split(' ')[1]!.split(',').map(Number))
+    expect(a!.map(value => Math.abs(value % 10))).toEqual([0, 0])
+    expect([b![0]! - a![0]!, b![1]! - a![1]!]).toEqual([198, 45])
+  })
+
+  it('starts a drag only from the handle, or from an element in it', () => {
+    const handle = document.createElement('header')
+    const title = document.createElement('span')
+    handle.append(title)
+    element.append(handle)
+    const { log } = start(lookupOf(node('a', 0, 0)), {}, 'a', 'header')
+    drag(30, 20)
+    expect(log).toEqual([])
+    drag(30, 20, title)
+    expect(log[1]).toBe('start a')
+  })
+
+  it('does not drag from an element in a nodrag element, and ignores nodrag around the node', () => {
+    const field = document.createElement('label')
+    field.className = 'nodrag'
+    const text = document.createElement('span')
+    field.append(text)
+    element.append(field)
+    pane.className = 'nodrag'
+    const { log } = start(lookupOf(node('a', 0, 0)), {}, 'a')
+    drag(30, 20, text)
+    expect(log).toEqual([])
+    drag(30, 20)
+    expect(log[1]).toBe('start a')
+  })
+
+  describe('what the handlers of the app get', () => {
+    type Seen = Pick<NodeBase, 'id' | 'position' | 'dragging' | 'data'>
+    const seen = ({ id, position, dragging, data }: NodeBase): Seen => ({
+      id,
+      position: { ...position },
+      dragging,
+      data,
+    })
+    const handlers = () => {
+      const calls: { name: string; node?: Seen; nodes: Seen[] }[] = []
+      const onNode = (name: string) => (_event: unknown, grabbed: NodeBase, all: NodeBase[]) =>
+        void calls.push({ name, node: seen(grabbed), nodes: all.map(seen) })
+      const onSelection = (name: string) => (_event: unknown, all: NodeBase[]) =>
+        void calls.push({ name, nodes: all.map(seen) })
+      const options = {
+        onNodeDragStart: onNode('start'),
+        onNodeDrag: onNode('drag'),
+        onNodeDragStop: onNode('stop'),
+        onSelectionDrag: onSelection('selection'),
+      }
+      return { calls, options }
+    }
+    const data = { label: 'A' }
+
+    it('gives the grabbed node and each dragged node, at the new position', () => {
+      const { calls, options } = handlers()
+      const a = node('a', 1, 2, { selected: true, data })
+      const lookup = lookupOf(node('b', 200, 0, { selected: true }), a)
+      start(lookup, options, 'a')
+      drag(30, 20)
+      const at = (x: number, y: number, dragging: boolean) => {
+        const grabbed = { id: 'a', position: { x: 1 + x, y: 2 + y }, dragging, data }
+        const other = { id: 'b', position: { x: 200 + x, y }, dragging, data: {} }
+        return { node: grabbed, nodes: [other, grabbed] }
+      }
+      expect(calls).toEqual([
+        { name: 'start', ...at(0, 0, true) },
+        { name: 'drag', ...at(30, 20, true) },
+        { name: 'stop', ...at(30, 20, false) },
+      ])
+    })
+
+    it('gives the grabbed node at its own position when only the selection can move', () => {
+      const { calls, options } = handlers()
+      const a = node('a', 1, 2, { selected: true, draggable: false })
+      start(lookupOf(a, node('b', 200, 0, { selected: true })), options, 'a')
+      drag(30, 20)
+      expect(calls[1]).toMatchObject({
+        name: 'drag',
+        node: { id: 'a', position: { x: 1, y: 2 } },
+        nodes: [{ id: 'b', position: { x: 230, y: 20 } }],
+      })
+    })
+
+    it('gives the first node of a selection, and leaves out a node that went away', () => {
+      const { calls, options } = handlers()
+      const lookup = lookupOf(
+        node('a', 0, 0, { selected: true }),
+        node('b', 200, 0, { selected: true }),
+      )
+      start(lookup, options)
+      press('mousedown', 50, 50)
+      press('mousemove', 60, 60, document.body)
+      lookup.delete('b')
+      press('mousemove', 80, 80, document.body)
+      press('mouseup', 80, 80, document.body)
+      const names = calls.map(({ name, node: first, nodes }) =>
+        [name, first?.id, nodes.map(({ id }) => id).join()].filter(Boolean).join(' '),
+      )
+      expect(names).toEqual([
+        'start a a,b',
+        'drag a a,b',
+        'selection a,b',
+        'drag a a',
+        'selection a',
+        'stop a a',
+      ])
+    })
   })
 
   it('ends when the node goes away, and resets the selection when a drag does not select', () => {
