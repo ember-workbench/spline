@@ -1,8 +1,9 @@
 name: ci
 
-# CI runs `pnpm gate` and nothing else, so the local gate and CI are the same (docs/gate.md).
-# The steps before it only install: Node and pnpm. The ubuntu runner has Chrome
-# for the Ember tests.
+# The jobs checks, browser, site and touch run the steps of `pnpm gate`, in parts: PARTS and SHARDS
+# of scripts/gate.mjs are the one list, and scripts/gate.test.mjs checks that this file runs each
+# part and each shard. The job gate passes only when each of them passes. The steps before
+# `pnpm gate` only install. The ubuntu runner has Chrome for the Ember tests.
 on:
   pull_request:
   push:
@@ -16,8 +17,7 @@ permissions:
   contents: read
 
 jobs:
-  gate:
-    name: gate
+  checks:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -29,4 +29,64 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # The bench tests (bench/*.test.mjs, in the unit step) drive the Playwright Chromium.
       - run: npx playwright install --with-deps chromium
-      - run: pnpm gate
+      - run: pnpm gate --part checks
+
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.11.1
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm gate --part browser
+
+  site:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.11.1
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm gate --part site
+
+  # The touch check of the demos. Each shard builds the demo: that is faster than to wait for site.
+  touch:
+    name: touch (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    strategy:
+      # One run shows the failures of each shard.
+      fail-fast: false
+      matrix:
+        shard: [1/2, 2/2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.11.1
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The check drives the Playwright Chromium.
+      - run: npx playwright install --with-deps chromium
+      - run: pnpm gate --part touch --shard ${{ matrix.shard }}
+
+  # The required check. `always()` lets it run after a failure, so a part that fails, stops or does
+  # not run makes it fail. With no `always()`, GitHub skips it, and a skipped check counts as passed.
+  gate:
+    name: gate
+    if: always()
+    needs: [checks, browser, site, touch]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Each part of the gate passed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$RESULTS" | jq -e 'length == 4 and all(.[]; .result == "success")' > /dev/null
