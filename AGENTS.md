@@ -37,8 +37,8 @@ folders of `test-app`, `docs-app` and `docs/`. Do not edit these files without t
 - The root files: `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml` (only `pnpm install`
   changes it), the `tsconfig*.json` files, `eslint.config.js`, `vitest.config.ts`,
   `.prettierrc.json`, `.prettierignore`, `.gitignore`, `.changeset/config.json`.
-- `.github/workflows/` and `scripts/`. The release kit (`scripts/release-kit/`) and the footer kit
-  (`scripts/workbench-footer/`) are copies: change their source in joegaudet.github.io.
+- `.github/workflows/` and `scripts/`. The footer kit (`scripts/workbench-footer/`) is a copy.
+  Change its source in joegaudet.github.io.
 - `test-app` and `docs-app` config: `package.json`, `vite.config.mjs`, `babel.config.mjs`,
   `testem.cjs`, `config/`, `tests/test-helper.ts`, `tests/index.html`, `jig/`.
 

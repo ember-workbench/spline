@@ -20,7 +20,6 @@
     "test:guide": "pnpm --filter docs-app test",
     "clean": "rm -rf packages/*/dist packages/*/declarations packages/*/*.tsbuildinfo test-app/dist test-app/dist-jig docs-app/dist",
     "changeset": "changeset",
-    "release": "pnpm build && node scripts/release-kit/publish.mjs",
     "guide:build": "pnpm --filter docs-app build",
     "stories:build": "pnpm --filter test-app build:jig",
     "site:css": "node scripts/site-css.mjs",
