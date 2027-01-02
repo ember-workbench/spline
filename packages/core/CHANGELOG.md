@@ -1,5 +1,11 @@
 # @spline-ts/core
 
+## 1.2.0
+
+### Patch Changes
+
+- 493102d: `pasteElements` gives the edges of each paste new ids. Before, a second paste gave its edges the ids of the first paste, and the flow lost edges.
+
 ## 1.1.0
 
 ### Patch Changes

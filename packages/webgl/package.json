@@ -1,6 +1,6 @@
 {
   "name": "@spline-ts/webgl",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "The WebGL2 layer of Spline: instanced boxes, lines, curves and points for large graphs and large-data charts.",
   "license": "MIT",
   "author": "Joe Gaudet <joe@joegaudet.com>",
