@@ -1,5 +1,16 @@
 # @spline-ts/io
 
+## 1.2.0
+
+### Patch Changes
+
+- d117ad7: Fixes of the importers and of `exportSvg`: `importDot` and `importMermaid` no longer take a long time
+  for thousands of edges between the same two nodes. `importMermaid` keeps the type of a state (`<<fork>>`,
+  `<<join>>` or `<<choice>>`) that the text declares after its first transition. `exportSvg` refuses the
+  SVG of a node when it has an animation of an `href`.
+- Updated dependencies [493102d]
+  - @spline-ts/core@1.2.0
+
 ## 1.1.0
 
 ### Patch Changes

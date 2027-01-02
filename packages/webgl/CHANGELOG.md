@@ -1,5 +1,14 @@
 # @spline-ts/webgl
 
+## 1.2.0
+
+### Patch Changes
+
+- 50a16fe: `parseCssColor` gives null for a name that each JavaScript object has, such as `constructor`.
+  Before, it threw a `TypeError`.
+- Updated dependencies [493102d]
+  - @spline-ts/core@1.2.0
+
 ## 1.1.0
 
 ### Patch Changes
