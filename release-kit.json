@@ -1,9 +1,0 @@
-{
-  "repo": "ember-workbench/spline",
-  "node": "24.11.1",
-  "npm": {
-    "packages": "packages/*",
-    "legalFiles": ["LICENSE", "NOTICE"]
-  },
-  "pages": true
-}

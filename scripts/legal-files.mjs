@@ -6,8 +6,8 @@
 //   node ../../scripts/legal-files.mjs .   # from a package: the command its `prepack` runs
 //
 // The root files are the only copies in git. Each package lists them in `files`, and its
-// `prepack` copies them in before the build. The release kit (scripts/release-kit/publish.mjs)
-// refuses a tarball that does not have them: release-kit.json names them in "npm.legalFiles".
+// `prepack` copies them in before the build. The publish-npm action
+// refuses a tarball that does not have them: .github/workflows/release.yml names them in "legal-files".
 import { copyFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'

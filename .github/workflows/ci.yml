@@ -6,11 +6,12 @@ name: ci
 # `pnpm gate` only install. The ubuntu runner has Chrome for the Ember tests.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 permissions:
@@ -18,6 +19,7 @@ permissions:
 
 jobs:
   checks:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -34,6 +36,7 @@ jobs:
       - run: pnpm gate --part checks
 
   browser:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -48,6 +51,7 @@ jobs:
       - run: pnpm gate --part browser
 
   site:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -63,6 +67,7 @@ jobs:
 
   # The touch check of the demos. Each shard builds the demo: that is faster than to wait for site.
   touch:
+    if: github.event.pull_request.draft != true
     name: touch (${{ matrix.shard }})
     runs-on: ubuntu-latest
     strategy:
@@ -88,7 +93,7 @@ jobs:
   # not run makes it fail. With no `always()`, GitHub skips it, and a skipped check counts as passed.
   gate:
     name: gate
-    if: always()
+    if: always() && github.event.pull_request.draft != true
     needs: [checks, browser, site, touch]
     runs-on: ubuntu-latest
     steps:
@@ -98,3 +103,18 @@ jobs:
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           echo "$RESULTS" | jq -e 'length == 4 and all(.[]; .result == "success")' > /dev/null
+
+  health:
+    if: github.event.pull_request.draft != true
+    name: health
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: pipx install lizard==1.26.2
+      - run: npx -y @skillsaw/cli@0.26.0 quality gate
